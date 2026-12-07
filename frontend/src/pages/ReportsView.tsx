@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { BrainCircuit, Download, Globe, History } from "lucide-react";
+import { Brain, ClockCounterClockwise, DownloadSimple, Globe } from "@phosphor-icons/react";
 import { fetchFdaShortages } from "../engine/apiClient";
 import type { DashboardSnapshot, FdaShortageItem } from "../types/supply";
+import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 
 interface ReportsViewProps {
   snapshot: DashboardSnapshot;
@@ -39,99 +40,104 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-white">AI Decision Intelligence & Executive Audit</h2>
-          <p className="text-xs text-slate-400">
-            Explainable root-cause breakdown, external regulatory context, and immutable action log.
-          </p>
+      <div className="bezel-outer">
+        <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-100">AI Decision Intelligence & Executive Audit</h2>
+            <p className="text-xs text-zinc-400">
+              Explainable root-cause reasoning, openFDA shortage context, and immutable execution ledger.
+            </p>
+          </div>
+          <LiquidButton variant="ghost" onClick={exportJsonReport}>
+            <span className="inline-flex items-center gap-1.5">
+              <DownloadSimple size={14} weight="light" /> Export Intelligence JSON
+            </span>
+          </LiquidButton>
         </div>
-        <button
-          type="button"
-          onClick={exportJsonReport}
-          className="min-h-[38px] inline-flex items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/15 hover:bg-sky-500/25 px-3.5 text-xs font-semibold text-sky-200"
-        >
-          <Download className="h-4 w-4" /> Export Intelligence JSON
-        </button>
       </div>
 
-      {/* Explainable AI Briefs */}
-      <div className="glass-panel rounded-2xl p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-bold text-white">
-          <BrainCircuit className="h-4 w-4 text-sky-400" />
-          <span>Causal Decision Intelligence</span>
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {snapshot.ai_briefs.map((b) => (
-            <div key={b.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-white">{b.title}</span>
-                <span className="font-mono text-[11px] font-semibold text-sky-300">{b.impact_metric}</span>
+      <div className="bezel-outer">
+        <div className="bezel-core p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+            <Brain size={16} weight="light" className="text-teal-300" />
+            <span>Causal Decision Intelligence</span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {snapshot.ai_briefs.map((b) => (
+              <div key={b.id} className="rounded-xl border border-white/[0.07] bg-[#0b0d13] p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-100">{b.title}</span>
+                  <span className="font-mono text-[11px] text-teal-300">{b.impact_metric}</span>
+                </div>
+                <p className="text-xs text-zinc-300">{b.summary}</p>
+                <p className="text-[11px] text-zinc-400">
+                  <strong className="text-zinc-200">Root Cause:</strong> {b.root_cause}
+                </p>
+                <p className="text-[11px] text-emerald-300">
+                  <strong>Action:</strong> {b.recommended_action}
+                </p>
               </div>
-              <p className="text-xs text-slate-300">{b.summary}</p>
-              <p className="text-[11px] text-slate-400">
-                <strong className="text-slate-200">Root Cause:</strong> {b.root_cause}
-              </p>
-              <p className="text-[11px] text-emerald-300">
-                <strong>Recommended Action:</strong> {b.recommended_action}
-              </p>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Audit Log */}
-        <div className="glass-panel rounded-2xl p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <History className="h-4 w-4 text-sky-400" />
-            <span>Action & Decision Audit Log</span>
+        <div className="bezel-outer">
+          <div className="bezel-core p-5 space-y-3 h-full">
+            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+              <ClockCounterClockwise size={16} weight="light" className="text-teal-300" />
+              <span>Action & Decision Audit Log</span>
+            </div>
+            {snapshot.audit_log.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-4">
+                No transfers or purchase orders executed yet in this session. Authorize a recommendation to record it here.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {snapshot.audit_log.map((entry) => (
+                  <div key={entry.id} className="rounded-xl border border-white/[0.07] bg-[#0b0d13] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="font-medium text-zinc-100">{entry.title}</p>
+                      <p className="text-[11px] text-zinc-400">{entry.details}</p>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      <p className="text-[10px] text-zinc-500">{entry.timestamp}</p>
+                      {entry.value_impact > 0 && <p className="text-teal-300">${entry.value_impact.toLocaleString()}</p>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          {snapshot.audit_log.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">
-              No transfers or purchase orders executed yet in this session. Approve a recommendation to record it here.
-            </p>
-          ) : (
+        </div>
+
+        <div className="bezel-outer">
+          <div className="bezel-core p-5 space-y-3 h-full">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Globe size={16} weight="light" className="text-teal-300" />
+                <span>External Drug Shortage Intelligence</span>
+              </div>
+              <span className="font-mono text-[10px] px-2.5 py-0.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
+                {fdaFeed.source === "openfda-live" ? "openFDA Live" : "WHO EML Reference"}
+              </span>
+            </div>
             <div className="space-y-2">
-              {snapshot.audit_log.map((entry) => (
-                <div key={entry.id} className="rounded-xl border border-slate-800 bg-slate-950/55 px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
+              {fdaFeed.items.map((item, i) => (
+                <div key={i} className="rounded-xl border border-white/[0.07] bg-[#0b0d13] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div>
-                    <p className="font-semibold text-white">{entry.title}</p>
-                    <p className="text-[11px] text-slate-400">{entry.details}</p>
+                    <p className="font-medium text-zinc-100">{item.generic_name}</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {item.therapeutic_category} • {item.availability}
+                    </p>
                   </div>
-                  <div className="text-right font-mono shrink-0">
-                    <p className="text-[10px] text-slate-400">{entry.timestamp}</p>
-                    {entry.value_impact > 0 && <p className="text-emerald-300 font-semibold">${entry.value_impact.toLocaleString()}</p>}
-                  </div>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-amber-500/12 border border-amber-400/25 text-amber-200 shrink-0">
+                    {item.status}
+                  </span>
                 </div>
               ))}
             </div>
-          )}
-        </div>
-
-        {/* openFDA / WHO EML Global Shortages Context */}
-        <div className="glass-panel rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <Globe className="h-4 w-4 text-sky-400" />
-              <span>External Drug Shortage Intelligence</span>
-            </div>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full border border-sky-400/25 text-sky-300">
-              {fdaFeed?.source === "openfda-live" ? "openFDA Live" : "WHO EML Reference"}
-            </span>
-          </div>
-          <div className="space-y-2">
-            {(fdaFeed?.items ?? []).map((item, i) => (
-              <div key={i} className="rounded-xl border border-slate-800 bg-slate-950/55 px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <p className="font-semibold text-slate-100">{item.generic_name}</p>
-                  <p className="text-[11px] text-slate-400">{item.therapeutic_category} • {item.availability}</p>
-                </div>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-200 shrink-0">
-                  {item.status}
-                </span>
-              </div>
-            ))}
           </div>
         </div>
       </div>

@@ -1,5 +1,7 @@
-import { CheckCircle2, ShoppingCart } from "lucide-react";
+import { CheckCircle, ShoppingBag } from "@phosphor-icons/react";
 import type { DashboardSnapshot } from "../types/supply";
+import { LiquidButton } from "../components/ui/animateui/LiquidButton";
+import { StatusDot } from "../components/ui/boardui/StatusDot";
 
 interface ProcurementViewProps {
   snapshot: DashboardSnapshot;
@@ -9,84 +11,85 @@ interface ProcurementViewProps {
 export function ProcurementView({ snapshot, onDecision }: ProcurementViewProps) {
   return (
     <div className="space-y-4">
-      <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-white">Intelligent Procurement Planning (EOQ & Dynamic Reorder Point)</h2>
-          <p className="text-xs text-slate-400">
-            Accounts for inbound inter-facility transfers before calculating Economic Order Quantities and lead-time safety buffers.
-          </p>
+      <div className="bezel-outer">
+        <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-100">
+              Intelligent Procurement Planning (EOQ & Dynamic Reorder Point)
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Accounts for inbound inter-facility transfers before calculating Economic Order Quantities and safety buffers.
+            </p>
+          </div>
+          <span className="font-mono text-xs px-3 py-1.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
+            Pending POs: {snapshot.impact.pending_procurement_count}
+          </span>
         </div>
-        <span className="font-mono text-xs px-3 py-1.5 rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-200">
-          Pending POs: {snapshot.impact.pending_procurement_count}
-        </span>
       </div>
 
       {snapshot.procurements.length === 0 ? (
-        <div className="glass-panel rounded-2xl p-8 text-center">
-          <CheckCircle2 className="h-9 w-9 text-emerald-400 mx-auto mb-2" />
-          <p className="text-sm font-bold text-white">All Reorder Points Satisfied</p>
+        <div className="bezel-outer">
+          <div className="bezel-core p-8 text-center">
+            <CheckCircle size={32} weight="light" className="text-emerald-400 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-zinc-100">All Reorder Points Satisfied</p>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {snapshot.procurements.map((po) => (
-            <div key={po.id} className="glass-panel rounded-2xl p-4 flex flex-col justify-between space-y-3">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase border mb-1 ${
-                        po.urgency === "immediate"
-                          ? "bg-rose-500/20 text-rose-300 border-rose-400/35"
-                          : "bg-amber-500/20 text-amber-300 border-amber-400/35"
-                      }`}
-                    >
-                      {po.urgency} • Lead {po.lead_time_days}d
+            <div key={po.id} className="bezel-outer">
+              <div className="bezel-core h-full p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase border border-white/[0.09] bg-[#0b0d13] text-zinc-200 mb-1.5">
+                        <StatusDot tone={po.urgency === "immediate" ? "coral" : "amber"} halo={false} />
+                        {po.urgency} • Lead {po.lead_time_days}d
+                      </span>
+                      <h3 className="text-sm font-semibold text-zinc-100">{po.medicine_name}</h3>
+                      <p className="text-xs text-zinc-400">{po.facility_name}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-mono text-base font-semibold text-teal-300">{po.recommended_order_units}u</p>
+                      <p className="font-mono text-xs text-zinc-400">${po.estimated_cost.toLocaleString()}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 mt-3 rounded-xl border border-white/[0.07] bg-[#0b0d13] p-3 text-[11px]">
+                    <div>
+                      <p className="text-zinc-500">On Hand</p>
+                      <p className="font-mono font-medium text-zinc-100">{po.current_stock}u</p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">Inbound</p>
+                      <p className="font-mono font-medium text-emerald-300">+{po.inbound_transfer_units}u</p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">ROP</p>
+                      <p className="font-mono font-medium text-amber-300">{po.reorder_point}u</p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">EOQ</p>
+                      <p className="font-mono font-medium text-teal-300">{po.eoq_units}u</p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-zinc-400 mt-3 leading-relaxed">{po.rationale}</p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-white/[0.07]">
+                  {po.status === "ordered" ? (
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-xs font-medium text-emerald-200">
+                      <CheckCircle size={15} weight="light" /> Purchase Order Dispatched
                     </span>
-                    <h3 className="text-sm font-bold text-white">{po.medicine_name}</h3>
-                    <p className="text-xs text-slate-400">{po.facility_name}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-mono text-base font-bold text-sky-300">{po.recommended_order_units} u</p>
-                    <p className="font-mono text-xs text-slate-300">${po.estimated_cost.toLocaleString()}</p>
-                  </div>
+                  ) : (
+                    <LiquidButton variant="primary" showArrowPill onClick={() => onDecision(po.id, "approve")}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShoppingBag size={13} weight="light" /> Issue PO ({po.id})
+                      </span>
+                    </LiquidButton>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-4 gap-2 mt-3 rounded-xl border border-slate-800 bg-slate-950/60 p-2.5 text-[11px]">
-                  <div>
-                    <p className="text-slate-400">On Hand</p>
-                    <p className="font-mono font-semibold text-white">{po.current_stock} u</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Inbound Trf</p>
-                    <p className="font-mono font-semibold text-emerald-300">+{po.inbound_transfer_units} u</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Reorder Pt</p>
-                    <p className="font-mono font-semibold text-amber-300">{po.reorder_point} u</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">EOQ Optimal</p>
-                    <p className="font-mono font-semibold text-sky-300">{po.eoq_units} u</p>
-                  </div>
-                </div>
-
-                <p className="text-xs text-slate-300 mt-3 leading-relaxed">{po.rationale}</p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/70">
-                {po.status === "ordered" ? (
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-xs font-bold text-emerald-200">
-                    <CheckCircle2 className="h-4 w-4" /> Purchase Order Dispatched
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onDecision(po.id, "approve")}
-                    className="min-h-[38px] inline-flex items-center gap-2 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 transition"
-                  >
-                    <ShoppingCart className="h-3.5 w-3.5" /> Issue Purchase Order ({po.id})
-                  </button>
-                )}
               </div>
             </div>
           ))}

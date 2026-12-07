@@ -17,14 +17,19 @@ An AI-powered healthcare supply-chain intelligence platform that predicts essent
 4. **Intelligent Procurement Planning (EOQ + Dynamic ROP)**
    - Computes Economic Order Quantity (EOQ) and lead-time-adjusted Reorder Points **net of approved inbound transfers** to prevent over-ordering.
 5. **Explainable AI Decision Intelligence & What-If Simulator**
-   - Generates causal root-cause explanations, counterfactual impact analyses, live surge/delay/blockage simulations, and optional openFDA Drug Shortages context.
+   - Generates causal root-cause explanations, counterfactual impact analyses, live surge/delay/blockage simulations, and live **openFDA Drug Shortages** context.
 
 ---
 
-## Built-in Benchmark & Regional Scenarios
+## UI Architecture & Component Libraries
 
-- **3-Facility Challenge Benchmark (`challenge`)**: Exact implementation of Facility A, B, and C with Medicines X, Y, and Z (`Fac A: X=5, Y=80, Z=20`; `Fac B: X=100, Y=10, Z=15`; `Fac C: X=20, Y=15, Z=120`), demonstrating Facility A running out of Medicine X in ~4 days while Facility B holds stranded near-expiry Medicine X stock.
-- **Metro Regional Network (`regional`)**: 6 healthcare facilities and 8 WHO Essential Medicines List (EML) drugs including cold-chain biologics (Insulin Glargine, Oxytocin).
+Designed in an **Obsidian Hardware + Singular Clinical Teal (`#2dd4bf`)** aesthetic with `Geist` + `Geist Mono` typography, Double-Bezel machined enclosures, asymmetric Bento grids, and `@phosphor-icons/react` iconography, integrating genuine primitives from:
+- **BoardUI** (`react-aria-components` `SegmentedControl`, interactive rising-dash `DashMeter`, `StatusDot`, `CommandPalette` `Ctrl+K`)
+- **affectUI** (`DecisionInbox`, `SmartRecommendation` with 3-bar confidence signal & alternatives, `ThinkingLoader`, `ChangeSummary`)
+- **React Bits** (`SpotlightCard`, `CountUp`, `DecryptedText`)
+- **Animate UI** (`MotionHighlight` spring navigation island, `LiquidButton`)
+- **Bencho** (frame-rate-independent damped spring `BenchoTactileSlider`, Liquid Glass refraction island, optional Web Audio tactile micro-clicks)
+- **Skiper UI** (`SkiperExpandStrip` horizontal facility telemetry accordion)
 
 ---
 

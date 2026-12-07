@@ -1,5 +1,6 @@
-import { Package } from "lucide-react";
+import { Package } from "@phosphor-icons/react";
 import type { StockoutPrediction } from "../types/supply";
+import { StatusDot } from "./ui/boardui/StatusDot";
 
 interface InventoryExpiryTableProps {
   predictions: StockoutPrediction[];
@@ -7,73 +8,76 @@ interface InventoryExpiryTableProps {
 }
 
 export function InventoryExpiryTable({ predictions, onInspectPrediction }: InventoryExpiryTableProps) {
-  const rows = predictions.slice(0, 5);
+  const rows = predictions.slice(0, 6);
 
   return (
-    <div className="glass-panel rounded-2xl p-4 flex flex-col justify-between">
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Package className="h-4 w-4 text-sky-400" strokeWidth={1.75} />
-          <h2 className="text-sm font-bold text-white">Inventory & Expiry Analysis</h2>
+    <div className="bezel-outer h-full">
+      <div className="bezel-core h-full p-5 flex flex-col justify-between">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <Package size={16} weight="light" className="text-teal-300" />
+            <h2 className="text-sm font-semibold tracking-tight text-zinc-100">FEFO Lot Watch</h2>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-500">Earliest Expiry</span>
         </div>
-        <span className="text-[11px] text-slate-400">FEFO Lot Watch</span>
-      </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-sky-400/15 text-[11px] font-semibold text-slate-400">
-              <th className="pb-2 pr-2">Medicine</th>
-              <th className="pb-2 pr-2 text-right">Stock</th>
-              <th className="pb-2 pr-2">Expiry (Earliest)</th>
-              <th className="pb-2 text-right">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/70 text-xs">
-            {rows.map((p) => {
-              const badge =
-                p.status === "critical"
-                  ? "bg-rose-500/20 text-rose-300 border-rose-400/35"
-                  : p.stranded_expiry_units > 0 || p.status === "warning"
-                  ? "bg-amber-500/20 text-amber-300 border-amber-400/35"
-                  : "bg-emerald-500/20 text-emerald-300 border-emerald-400/35";
-              const label =
-                p.status === "critical"
-                  ? "Critical"
-                  : p.stranded_expiry_units > 0
-                  ? "Expiring"
-                  : p.status === "warning"
-                  ? "Low Buffer"
-                  : "Healthy";
+        <div className="overflow-x-auto flex-1">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-white/[0.08] text-[11px] font-medium text-zinc-400">
+                <th className="pb-2 pr-2">Medicine</th>
+                <th className="pb-2 pr-2 text-right">On Hand</th>
+                <th className="pb-2 pr-2">Expiry</th>
+                <th className="pb-2 text-right">State</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06] text-xs">
+              {rows.map((p) => {
+                const tone =
+                  p.status === "critical"
+                    ? "coral"
+                    : p.stranded_expiry_units > 0 || p.status === "warning"
+                    ? "amber"
+                    : "green";
+                const label =
+                  p.status === "critical"
+                    ? "Critical"
+                    : p.stranded_expiry_units > 0
+                    ? "Stranded"
+                    : p.status === "warning"
+                    ? "Low"
+                    : "Healthy";
 
-              return (
-                <tr
-                  key={`${p.facility_id}-${p.medicine_id}`}
-                  onClick={() => onInspectPrediction(p)}
-                  className="hover:bg-white/[0.03] cursor-pointer transition-colors"
-                >
-                  <td className="py-2.5 pr-2">
-                    <p className="font-semibold text-slate-100 truncate max-w-[140px]">
-                      {p.medicine_name.split("(")[0].trim()}
-                    </p>
-                    <p className="text-[10px] text-slate-400 font-mono">{p.facility_code}</p>
-                  </td>
-                  <td className={`py-2.5 pr-2 text-right font-mono font-semibold ${p.status === "critical" ? "text-rose-300" : "text-slate-200"}`}>
-                    {p.current_stock} u
-                  </td>
-                  <td className="py-2.5 pr-2 font-mono text-[11px] text-slate-300 whitespace-nowrap">
-                    {p.earliest_expiry_date}
-                  </td>
-                  <td className="py-2.5 text-right">
-                    <span className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge}`}>
-                      {label}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                return (
+                  <tr
+                    key={`${p.facility_id}-${p.medicine_id}`}
+                    onClick={() => onInspectPrediction(p)}
+                    className="hover:bg-white/[0.03] cursor-pointer transition-colors"
+                  >
+                    <td className="py-2.5 pr-2">
+                      <p className="font-medium text-zinc-100 truncate max-w-[130px]">
+                        {p.medicine_name.split("(")[0].trim()}
+                      </p>
+                      <p className="text-[10px] font-mono text-zinc-500">{p.facility_code}</p>
+                    </td>
+                    <td className="py-2.5 pr-2 text-right font-mono font-medium text-zinc-200 whitespace-nowrap">
+                      {p.current_stock}u
+                    </td>
+                    <td className="py-2.5 pr-2 font-mono text-[11px] text-zinc-400 whitespace-nowrap">
+                      {p.earliest_expiry_date}
+                    </td>
+                    <td className="py-2.5 text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-200">
+                        <StatusDot tone={tone} halo={false} />
+                        {label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

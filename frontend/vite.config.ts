@@ -4,6 +4,17 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          motion: ["motion"],
+          aria: ["react-aria-components"],
+          icons: ["@phosphor-icons/react"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

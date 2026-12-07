@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowsLeftRight, ChartLineDown, MagnifyingGlass, Package, X } from "@phosphor-icons/react";
+import type { DashboardSnapshot, NavTab, StockoutPrediction, TransferProposal } from "../../../types/supply";
+
+interface CommandPaletteProps {
+  open: boolean;
+  snapshot: DashboardSnapshot;
+  onClose: () => void;
+  onNavigate: (tab: NavTab) => void;
+  onSelectTransfer: (t: TransferProposal) => void;
+  onSelectPrediction: (p: StockoutPrediction) => void;
+}
+
+/** BoardUI-inspired Command Palette (Cmd+K / Ctrl+K) */
+export function CommandPalette({
+  open,
+  snapshot,
+  onClose,
+  onNavigate,
+  onSelectTransfer,
+  onSelectPrediction,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (open) onClose();
+      } else if (e.key === "Escape" && open) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const navs: Array<{ id: NavTab; label: string; kind: string }> = [
+      { id: "dashboard", label: "Overview Command Center", kind: "View" },
+      { id: "inventory", label: "FEFO Cross-Facility Inventory", kind: "View" },
+      { id: "predictions", label: "Predictive Stockout Forecasts", kind: "View" },
+      { id: "redistribution", label: "LP Transfer Optimizer", kind: "View" },
+      { id: "procurement", label: "EOQ & ROP Procurement", kind: "View" },
+      { id: "reports", label: "AI Intelligence & Audit Log", kind: "View" },
+    ];
+    const filteredNav = navs.filter((n) => !q || n.label.toLowerCase().includes(q));
+    const filteredTransfers = snapshot.transfers
+      .filter((t) => !q || t.medicine_name.toLowerCase().includes(q) || t.id.toLowerCase().includes(q) || t.to_facility_code.toLowerCase().includes(q))
+      .slice(0, 4);
+    const filteredPreds = snapshot.predictions
+      .filter((p) => !q || p.medicine_name.toLowerCase().includes(q) || p.facility_code.toLowerCase().includes(q))
+      .slice(0, 5);
+    return { filteredNav, filteredTransfers, filteredPreds };
+  }, [query, snapshot]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4">
+      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        className="relative z-10 w-full max-w-xl bezel-outer shadow-2xl"
+      >
+        <div className="bezel-core overflow-hidden">
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-white/[0.07]">
+            <MagnifyingGlass size={16} weight="light" className="text-zinc-400 shrink-0" />
+            <input
+              autoFocus
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Jump to facility, medicine, transfer proposal, or view..."
+              className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100"
+              aria-label="Close command palette"
+            >
+              <X size={15} weight="light" />
+            </button>
+          </div>
+
+          <div className="max-h-[55vh] overflow-y-auto p-2 space-y-3">
+            {results.filteredNav.length > 0 && (
+              <div>
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  Navigation
+                </p>
+                {results.filteredNav.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => {
+                      onNavigate(n.id);
+                      onClose();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.06] text-left"
+                  >
+                    <span>{n.label}</span>
+                    <span className="font-mono text-[10px] text-zinc-500">{n.kind}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {results.filteredTransfers.length > 0 && (
+              <div>
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  Redistribution Proposals
+                </p>
+                {results.filteredTransfers.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectTransfer(t);
+                      onClose();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.06] text-left"
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <ArrowsLeftRight size={14} weight="light" className="text-teal-400 shrink-0" />
+                      <span className="truncate">
+                        {t.from_facility_code} → {t.to_facility_code}: {t.units}u {t.medicine_name.split("(")[0].trim()}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] text-teal-300 shrink-0">{t.status}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {results.filteredPreds.length > 0 && (
+              <div>
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                  Facility Inventory Lots
+                </p>
+                {results.filteredPreds.map((p) => (
+                  <button
+                    key={`${p.facility_id}-${p.medicine_id}`}
+                    type="button"
+                    onClick={() => {
+                      onSelectPrediction(p);
+                      onClose();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.06] text-left"
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      {p.status === "critical" ? (
+                        <ChartLineDown size={14} weight="light" className="text-rose-400 shrink-0" />
+                      ) : (
+                        <Package size={14} weight="light" className="text-zinc-400 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {p.facility_code} • {p.medicine_name}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-300 shrink-0">
+                      {p.current_stock}u ({p.days_to_stockout}d)
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Info, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { CheckCircle, Info, X } from "@phosphor-icons/react";
 
 interface ToastBannerProps {
   message: string | null;
@@ -12,27 +12,27 @@ export function ToastBanner({ message, tone = "success", onDismiss }: ToastBanne
     <AnimatePresence>
       {message && (
         <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.96 }}
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 12, scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 260, damping: 24 }}
-          className="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border border-emerald-400/35 bg-[#091a32]/95 px-4 py-3 shadow-2xl backdrop-blur-md flex items-center gap-3"
+          exit={{ opacity: 0, y: 10, scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 280, damping: 26 }}
+          className="fixed bottom-5 right-5 z-50 max-w-md liquid-island rounded-2xl px-4 py-3 flex items-center gap-3"
           role="status"
           aria-live="polite"
         >
           {tone === "success" ? (
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" strokeWidth={1.75} />
+            <CheckCircle size={18} weight="light" className="shrink-0 text-emerald-400" />
           ) : (
-            <Info className="h-5 w-5 shrink-0 text-sky-400" strokeWidth={1.75} />
+            <Info size={18} weight="light" className="shrink-0 text-teal-300" />
           )}
-          <p className="text-xs sm:text-sm font-medium text-slate-100 flex-1">{message}</p>
+          <p className="text-xs sm:text-sm font-medium text-zinc-100 flex-1">{message}</p>
           <button
             type="button"
             onClick={onDismiss}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+            className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08]"
             aria-label="Dismiss notification"
           >
-            <X className="h-4 w-4" strokeWidth={1.75} />
+            <X size={15} weight="light" />
           </button>
         </motion.div>
       )}

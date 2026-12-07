@@ -1,42 +1,60 @@
-import { AiRecommendationsPanel } from "../components/AiRecommendationsPanel";
+import { motion } from "motion/react";
+import { AiDecisionHub } from "../components/AiDecisionHub";
 import { ExpectedImpactCard } from "../components/ExpectedImpactCard";
 import { FacilityNetworkMap } from "../components/FacilityNetworkMap";
 import { InventoryExpiryTable } from "../components/InventoryExpiryTable";
-import { KpiStrip } from "../components/KpiStrip";
-import { RedistributionPlanCard } from "../components/RedistributionPlanCard";
 import { StockoutForecastChart } from "../components/StockoutForecastChart";
-import type { AiDecisionBrief, DashboardSnapshot, NavTab, StockoutPrediction, TransferProposal } from "../types/supply";
+import type { DashboardSnapshot, NavTab, StockoutPrediction, TransferProposal } from "../types/supply";
 
 interface DashboardViewProps {
   snapshot: DashboardSnapshot;
   onNavigate: (tab: NavTab) => void;
   onApproveTransfer: (id: string) => void;
+  onDismissTransfer: (id: string) => void;
+  onApproveProcurement: (id: string) => void;
   onInspectTransfer: (transfer: TransferProposal) => void;
   onInspectPrediction: (pred: StockoutPrediction) => void;
-  onTakeBriefAction: (brief: AiDecisionBrief) => void;
 }
 
 export function DashboardView({
   snapshot,
   onNavigate,
   onApproveTransfer,
+  onDismissTransfer,
+  onApproveProcurement,
   onInspectTransfer,
   onInspectPrediction,
-  onTakeBriefAction,
 }: DashboardViewProps) {
   const featuredTransfer =
     snapshot.transfers.find((t) => t.status === "recommended") ?? snapshot.transfers[0];
 
   return (
-    <div className="space-y-4">
-      <KpiStrip impact={snapshot.impact} onNavigate={onNavigate} />
-
-      {/* Middle 3-column bento matching mockup */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+      className="space-y-4"
+    >
+      {/* Row 1: Asymmetric 7 / 5 split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-7">
           <StockoutForecastChart predictions={snapshot.predictions} facilities={snapshot.facilities} />
         </div>
-        <div className="lg:col-span-4">
+        <div className="lg:col-span-5">
+          <AiDecisionHub
+            snapshot={snapshot}
+            onApproveTransfer={onApproveTransfer}
+            onDismissTransfer={onDismissTransfer}
+            onApproveProcurement={onApproveProcurement}
+            onInspectTransfer={onInspectTransfer}
+            onNavigate={onNavigate}
+          />
+        </div>
+      </div>
+
+      {/* Row 2: Asymmetric 5 / 4 / 3 split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-5">
           <FacilityNetworkMap
             facilities={snapshot.facilities}
             predictions={snapshot.predictions}
@@ -44,33 +62,20 @@ export function DashboardView({
           />
         </div>
         <div className="lg:col-span-4">
-          <AiRecommendationsPanel
-            briefs={snapshot.ai_briefs}
-            onTakeAction={onTakeBriefAction}
-            onNavigate={onNavigate}
-          />
-        </div>
-      </div>
-
-      {/* Bottom 3-column bento matching mockup */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5">
           <InventoryExpiryTable
             predictions={snapshot.predictions}
             onInspectPrediction={onInspectPrediction}
           />
         </div>
         <div className="lg:col-span-3">
-          <RedistributionPlanCard
-            transfer={featuredTransfer}
-            onApprove={onApproveTransfer}
-            onInspect={onInspectTransfer}
+          <ExpectedImpactCard
+            impact={snapshot.impact}
+            featuredTransfer={featuredTransfer}
+            onApproveTransfer={onApproveTransfer}
+            onInspectTransfer={onInspectTransfer}
           />
         </div>
-        <div className="lg:col-span-4">
-          <ExpectedImpactCard impact={snapshot.impact} />
-        </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

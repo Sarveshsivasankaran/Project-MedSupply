@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { BatchInspectorModal } from "./components/BatchInspectorModal";
-import { Sidebar } from "./components/Sidebar";
+import { FloatingNavIsland } from "./components/FloatingNavIsland";
+import { HeroTelemetryStrip } from "./components/HeroTelemetryStrip";
 import { StockAdjustModal } from "./components/StockAdjustModal";
 import { ToastBanner } from "./components/ToastBanner";
-import { TopBar } from "./components/TopBar";
 import { TransferDrawer } from "./components/TransferDrawer";
 import { WhatIfSimulatorBar } from "./components/WhatIfSimulatorBar";
+import { CommandPalette } from "./components/ui/boardui/CommandPalette";
+import { playBenchoTick } from "./components/ui/bencho/sound";
 import {
   adjustInventory,
   decideProcurement,
@@ -22,7 +24,6 @@ import { RedistributionView } from "./pages/RedistributionView";
 import { ReportsView } from "./pages/ReportsView";
 import { SettingsView } from "./pages/SettingsView";
 import type {
-  AiDecisionBrief,
   DashboardSnapshot,
   NavTab,
   ScenarioId,
@@ -34,9 +35,11 @@ import type {
 export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [engineMode, setEngineMode] = useState<"fastapi" | "local">("local");
+  const [computing, setComputing] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [selectedTransfer, setSelectedTransfer] = useState<TransferProposal | null>(null);
   const [selectedPrediction, setSelectedPrediction] = useState<StockoutPrediction | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
@@ -48,16 +51,32 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    setComputing(true);
     fetchSnapshot("challenge").then((res) => {
       setSnapshot(res.snapshot);
       setEngineMode(res.mode);
+      setTimeout(() => setComputing(false), 600);
     });
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const handleSwitchScenario = async (scenario: ScenarioId) => {
+    playBenchoTick(soundEnabled, 740);
+    setComputing(true);
     const res = await fetchSnapshot(scenario);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
+    setTimeout(() => setComputing(false), 450);
     notify(
       scenario === "challenge"
         ? "Loaded 3-Facility Challenge Benchmark (Medicines X, Y, Z)."
@@ -66,27 +85,34 @@ export function App() {
   };
 
   const handleSimulationChange = async (next: SimulationConfig) => {
+    setComputing(true);
     const res = await updateSimulation(next);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
+    setTimeout(() => setComputing(false), 350);
   };
 
   const handleReset = async () => {
+    playBenchoTick(soundEnabled, 520);
     const scenario = snapshot?.scenario_id ?? "challenge";
+    setComputing(true);
     const res = await resetScenario(scenario);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
+    setTimeout(() => setComputing(false), 400);
     notify("Simulation state reset to clean baseline.");
   };
 
   const handleTransferDecision = async (id: string, decision: "approve" | "dismiss") => {
+    playBenchoTick(soundEnabled, decision === "approve" ? 860 : 480);
     const res = await decideTransfer(id, decision);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
-    notify(decision === "approve" ? `Executed transfer ${id} and updated facility ledgers.` : `Dismissed proposal ${id}.`);
+    notify(decision === "approve" ? `Executed transfer ${id} and updated facility ledgers.` : `Deferred proposal ${id}.`);
   };
 
   const handleProcurementDecision = async (id: string, decision: "approve" | "dismiss") => {
+    playBenchoTick(soundEnabled, decision === "approve" ? 840 : 480);
     const res = await decideProcurement(id, decision);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
@@ -100,34 +126,24 @@ export function App() {
     expiry_days: number;
     reason: string;
   }) => {
+    playBenchoTick(soundEnabled, 780);
     const res = await adjustInventory(payload);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
     notify("Stock ledger updated and AI forecasts recalculated.");
   };
 
-  const handleTakeBriefAction = (brief: AiDecisionBrief) => {
-    if (brief.category === "procurement") {
-      setActiveTab("procurement");
-      return;
-    }
-    const matching = snapshot?.transfers.find((t) => t.id === brief.target_id);
-    if (matching) {
-      setSelectedTransfer(matching);
-      return;
-    }
-    setActiveTab("redistribution");
-  };
-
   if (!snapshot) {
     return (
-      <div className="min-h-[100dvh] clinical-surface p-6 flex items-center justify-center">
-        <div className="glass-panel rounded-2xl p-8 max-w-md w-full space-y-4 animate-pulse">
-          <div className="h-6 w-48 rounded bg-sky-400/20" />
-          <div className="h-4 w-72 rounded bg-slate-700/60" />
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <div className="h-20 rounded-xl bg-slate-800/70" />
-            <div className="h-20 rounded-xl bg-slate-800/70" />
+      <div className="min-h-[100dvh] obsidian-canvas p-6 flex items-center justify-center">
+        <div className="bezel-outer max-w-md w-full">
+          <div className="bezel-core p-8 space-y-4 animate-pulse">
+            <div className="h-5 w-44 rounded bg-white/10" />
+            <div className="h-4 w-72 rounded bg-white/[0.06]" />
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="h-20 rounded-xl bg-white/[0.04]" />
+              <div className="h-20 rounded-xl bg-white/[0.04]" />
+            </div>
           </div>
         </div>
       </div>
@@ -135,12 +151,20 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] clinical-surface flex">
-      <Sidebar
+    <div className="min-h-[100dvh] obsidian-canvas pb-10">
+      <FloatingNavIsland
         activeTab={activeTab}
-        onSelect={setActiveTab}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onSelect={(tab) => {
+          playBenchoTick(soundEnabled, 660);
+          setActiveTab(tab);
+        }}
+        engineMode={engineMode}
+        showSimulator={showSimulator}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => setSoundEnabled((v) => !v)}
+        onToggleSimulator={() => setShowSimulator((v) => !v)}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenAdjustModal={() => setAdjustOpen(true)}
         badges={{
           predictions: snapshot.impact.at_risk_stockout_count,
           redistribution: snapshot.impact.suggested_transfers_count,
@@ -148,22 +172,20 @@ export function App() {
         }}
       />
 
-      <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-6 max-w-[1560px] mx-auto space-y-4">
-        <TopBar
+      <main className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-5 space-y-5">
+        <HeroTelemetryStrip
           scenarioId={snapshot.scenario_id}
-          engineMode={engineMode}
-          showSimulator={showSimulator}
-          onToggleSimulator={() => setShowSimulator((v) => !v)}
+          impact={snapshot.impact}
+          computing={computing}
           onSwitchScenario={handleSwitchScenario}
           onReset={handleReset}
-          onOpenAdjustModal={() => setAdjustOpen(true)}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
         {showSimulator && (
           <WhatIfSimulatorBar
             config={snapshot.config}
             facilities={snapshot.facilities}
+            soundEnabled={soundEnabled}
             onChange={handleSimulationChange}
           />
         )}
@@ -173,9 +195,10 @@ export function App() {
             snapshot={snapshot}
             onNavigate={setActiveTab}
             onApproveTransfer={(id) => handleTransferDecision(id, "approve")}
+            onDismissTransfer={(id) => handleTransferDecision(id, "dismiss")}
+            onApproveProcurement={(id) => handleProcurementDecision(id, "approve")}
             onInspectTransfer={setSelectedTransfer}
             onInspectPrediction={setSelectedPrediction}
-            onTakeBriefAction={handleTakeBriefAction}
           />
         )}
         {activeTab === "inventory" && (
@@ -202,12 +225,21 @@ export function App() {
         {activeTab === "settings" && (
           <SettingsView
             config={snapshot.config}
+            soundEnabled={soundEnabled}
             onChange={handleSimulationChange}
             onReset={handleReset}
           />
         )}
       </main>
 
+      <CommandPalette
+        open={commandOpen}
+        snapshot={snapshot}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={setActiveTab}
+        onSelectTransfer={setSelectedTransfer}
+        onSelectPrediction={setSelectedPrediction}
+      />
       <TransferDrawer
         transfer={selectedTransfer}
         onClose={() => setSelectedTransfer(null)}
