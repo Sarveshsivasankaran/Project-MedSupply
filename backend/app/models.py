@@ -336,8 +336,21 @@ class InduceDataRequest(BaseModel):
     rows: Optional[list[InduceRow]] = Field(default=None, max_length=500)
 
 
+class AiChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class AiSuggestedAction(BaseModel):
+    action_type: Literal["approve_transfer", "approve_po", "navigate", "advance_day"]
+    target_id: str = Field(..., max_length=80)
+    label: str = Field(..., max_length=100)
+
+
 class AiCopilotRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=1200)
+    active_tab: str = Field("dashboard", max_length=32)
+    history: list[AiChatTurn] = Field(default_factory=list, max_length=10)
 
 
 class AiCopilotResponse(BaseModel):
@@ -345,6 +358,7 @@ class AiCopilotResponse(BaseModel):
     mode: Literal["shadow-qwen", "grounded-fallback"]
     model: str
     fallback_reason: Optional[str] = None
+    suggested_actions: list[AiSuggestedAction] = []
 
 
 class AiTransferBriefResponse(BaseModel):

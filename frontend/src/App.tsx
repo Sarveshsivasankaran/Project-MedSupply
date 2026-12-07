@@ -20,6 +20,7 @@ import {
 import { DashboardView } from "./pages/DashboardView";
 import type {
   AiHealthStatus,
+  AiSuggestedAction,
   DashboardSnapshot,
   NavTab,
   ScenarioId,
@@ -280,6 +281,19 @@ export function App() {
     notify("Stock ledger updated and AI forecasts recalculated.");
   };
 
+  const handleCopilotAction = async (action: AiSuggestedAction) => {
+    if (action.action_type === "approve_transfer") {
+      await handleTransferDecision(action.target_id, "approve");
+    } else if (action.action_type === "approve_po") {
+      await handleProcurementDecision(action.target_id, "approve");
+    } else if (action.action_type === "advance_day") {
+      await handleAdvanceDays(Math.max(1, Number(action.target_id) || 1));
+    } else if (action.action_type === "navigate") {
+      setActiveTab(action.target_id as NavTab);
+      setCopilotOpen(false);
+    }
+  };
+
   if (!snapshot) {
     return (
       <div className="min-h-[100dvh] obsidian-canvas p-6 flex items-center justify-center">
@@ -438,6 +452,8 @@ export function App() {
               open={copilotOpen}
               snapshot={snapshot}
               aiHealth={aiHealth}
+              activeTab={activeTab}
+              onExecuteAction={handleCopilotAction}
               onClose={() => setCopilotOpen(false)}
             />
           )}
@@ -457,6 +473,18 @@ export function App() {
             />
           )}
         </Suspense>
+
+        <footer className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-8 pb-2">
+          <div className="rounded-2xl border border-white/[0.06] bg-[#0d1016]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <span className="font-mono">
+              Project MedSupply • {snapshot.facilities.length} facilities · {snapshot.medicines.length} SKUs · Decision-support simulation (pharmacist sign-off required)
+            </span>
+            <span className="font-mono">
+              Shortcuts: <strong className="text-zinc-200">Ctrl+K</strong> Command Palette · <strong className="text-zinc-200">Esc</strong> Close Dialogs
+            </span>
+          </div>
+        </footer>
+
         <ToastBanner message={toast} onDismiss={() => setToast(null)} />
       </div>
     </MotionConfig>

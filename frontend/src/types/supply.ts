@@ -334,11 +334,23 @@ export interface AiHealthStatus {
   ai_model: string;
 }
 
+export interface AiChatTurnInput {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AiSuggestedAction {
+  action_type: "approve_transfer" | "approve_po" | "navigate" | "advance_day";
+  target_id: string;
+  label: string;
+}
+
 export interface AiCopilotResponse {
   answer: string;
   mode: AiInferenceMode;
   model: string;
   fallback_reason?: string | null;
+  suggested_actions?: AiSuggestedAction[];
 }
 
 export interface AiTransferBriefResponse {

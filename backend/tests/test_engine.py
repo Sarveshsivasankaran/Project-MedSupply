@@ -385,4 +385,32 @@ def test_fda_shortages_endpoint_returns_structured_context():
     assert len(payload["items"]) >= 3
 
 
+def test_ai_copilot_multi_turn_context_and_suggested_actions():
+    client.post("/api/reset?scenario=challenge")
+    snap = client.get("/api/snapshot").json()
+    rec_trf_ids = {t["id"] for t in snap["transfers"] if t["status"] == "recommended"}
+    rec_po_ids = {p["id"] for p in snap["procurements"] if p["status"] == "recommended"}
+
+    res = client.post(
+        "/api/ai/copilot",
+        json={
+            "question": "Should we issue a procurement PO next?",
+            "active_tab": "procurement",
+            "history": [
+                {"role": "user", "content": "Review Medicine X stockout."},
+                {"role": "assistant", "content": "FAC-A has 5 units remaining."},
+            ],
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["suggested_actions"]
+    for act in body["suggested_actions"]:
+        if act["action_type"] == "approve_transfer":
+            assert act["target_id"] in rec_trf_ids
+        elif act["action_type"] == "approve_po":
+            assert act["target_id"] in rec_po_ids
+
+
+
 

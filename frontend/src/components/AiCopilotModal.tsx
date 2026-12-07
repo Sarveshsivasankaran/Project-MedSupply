@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Copy, Cpu, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
+import { ArrowUpRight, Check, Copy, Cpu, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
 import { askAiCopilot } from "../engine/apiClient";
-import type { AiHealthStatus, AiInferenceMode, DashboardSnapshot } from "../types/supply";
+import type { AiHealthStatus, AiInferenceMode, AiSuggestedAction, DashboardSnapshot, NavTab } from "../types/supply";
 import { useModalA11y } from "../utils/useModalA11y";
 import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
@@ -15,14 +15,17 @@ interface CopilotTurn {
   mode?: AiInferenceMode;
   model?: string;
   fallbackReason?: string | null;
+  suggestedActions?: AiSuggestedAction[];
 }
 
 interface AiCopilotModalProps {
   open: boolean;
   snapshot: DashboardSnapshot;
   aiHealth: AiHealthStatus | null;
+  activeTab: NavTab;
   initialPrompt?: string | null;
   onConsumeInitialPrompt?: () => void;
+  onExecuteAction?: (action: AiSuggestedAction) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -30,14 +33,17 @@ export function AiCopilotModal({
   open,
   snapshot,
   aiHealth,
+  activeTab,
   initialPrompt,
   onConsumeInitialPrompt,
+  onExecuteAction,
   onClose,
 }: AiCopilotModalProps) {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<CopilotTurn[]>([]);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [executedActions, setExecutedActions] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const dialogRef = useModalA11y<HTMLElement>(open, onClose);
 
@@ -57,12 +63,16 @@ export function AiCopilotModal({
   const submitQuestion = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || loading) return;
+    const priorHistory = turns.slice(-6).map((t) => ({ role: t.role, content: t.content }));
     const userTurn: CopilotTurn = { id: `u-${Date.now()}`, role: "user", content: trimmed };
     setTurns((prev) => [...prev, userTurn]);
     setQuestion("");
     setLoading(true);
     try {
-      const res = await askAiCopilot(trimmed, snapshot);
+      const res = await askAiCopilot(trimmed, snapshot, {
+        activeTab,
+        history: priorHistory,
+      });
       setTurns((prev) => [
         ...prev,
         {
@@ -72,6 +82,7 @@ export function AiCopilotModal({
           mode: res.mode,
           model: res.model,
           fallbackReason: res.fallback_reason,
+          suggestedActions: res.suggested_actions ?? [],
         },
       ]);
     } catch (err) {
@@ -149,7 +160,7 @@ export function AiCopilotModal({
                     {aiHealth?.ai_model ?? "shadow-qwen"}
                   </span>
                   <span className="text-zinc-400">
-                    Grounded in {snapshot.facilities.length} facilities • Day {snapshot.workflow_metrics.current_day}
+                    Grounded in {snapshot.facilities.length} facilities • Day {snapshot.workflow_metrics.current_day} • Context: {activeTab}
                   </span>
                 </div>
               </div>
@@ -232,6 +243,40 @@ export function AiCopilotModal({
                             </button>
                           </div>
                           <p className="text-xs text-zinc-200 whitespace-pre-line leading-relaxed">{turn.content}</p>
+                          {onExecuteAction && turn.suggestedActions && turn.suggestedActions.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {turn.suggestedActions.map((act) => {
+                                const actionKey = `${turn.id}-${act.action_type}-${act.target_id}`;
+                                const done = Boolean(executedActions[actionKey]);
+                                return (
+                                  <button
+                                    key={actionKey}
+                                    type="button"
+                                    disabled={done}
+                                    onClick={async () => {
+                                      setExecutedActions((prev) => ({ ...prev, [actionKey]: true }));
+                                      await onExecuteAction(act);
+                                    }}
+                                    className={
+                                      done
+                                        ? "inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-medium text-emerald-200"
+                                        : "inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-400/12 border border-teal-400/35 hover:bg-teal-400/22 text-[11px] font-medium text-teal-200 transition-colors cursor-pointer"
+                                    }
+                                  >
+                                    {done ? (
+                                      <>
+                                        <Check size={11} weight="bold" /> Executed
+                                      </>
+                                    ) : (
+                                      <>
+                                        {act.label} <ArrowUpRight size={11} weight="light" />
+                                      </>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                           {turn.fallbackReason && turn.mode === "grounded-fallback" && (
                             <p className="text-[10px] font-mono text-zinc-400 border-t border-white/[0.06] pt-2">
                               Offline fallback active ({turn.fallbackReason})

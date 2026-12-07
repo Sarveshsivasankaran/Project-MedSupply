@@ -17,9 +17,10 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
-[![Pytest](https://img.shields.io/badge/Pytest-15%2F15%20Passing-22C55E)](#verification--tests)
+[![Pytest](https://img.shields.io/badge/Pytest-16%2F16%20Passing-22C55E)](#verification--tests)
 [![Vitest](https://img.shields.io/badge/Vitest-4%2F4%20Passing-6E9F18)](#verification--tests)
 [![AI](https://img.shields.io/badge/GenAI-Shadow--Qwen%20Copilot-2dd4bf)](#shadow-qwen-ai-integration)
+[![License](https://img.shields.io/badge/License-MIT-zinc)](#license)
 
 </div>
 
@@ -31,6 +32,10 @@ An AI-powered healthcare supply-chain intelligence platform that predicts essent
 
 ## Table of Contents
 
+- [Chosen Vertical & Target Persona](#chosen-vertical--target-persona)
+- [Approach and Logic](#approach-and-logic)
+- [How the Solution Works](#how-the-solution-works)
+- [Assumptions Made](#assumptions-made)
 - [The Real-World Problem & Benchmark](#the-real-world-problem--benchmark)
 - [System Architecture & Diagrams](#system-architecture--diagrams)
 - [Live Application Snapshots](#live-application-snapshots)
@@ -41,6 +46,55 @@ An AI-powered healthcare supply-chain intelligence platform that predicts essent
 - [Project Structure](#project-structure)
 - [Quick Start](#quick-start)
 - [Verification & Tests](#verification--tests)
+
+---
+
+## Chosen Vertical & Target Persona
+
+- **Vertical**: **Healthcare Supply Chain & Essential Medicine Logistics**
+- **Primary Personas**:
+  - **Hospital Pharmacy Directors** — monitor daily unit burn, upcoming critical depletion horizons (`P10`/`P50`/`P90`), and expiring cold-chain lots before ward shortages occur.
+  - **Network Supply-Chain Coordinators** — rebalance stranded surplus stock across neighboring hospitals via auditable, stress-tested linear programming transfers and VRP courier chains.
+  - **Clinical Operations & Procurement Officers** — issue EOQ-sized replenishment orders net of inbound transfers and authorize AI-synthesized transfer memos.
+
+---
+
+## Approach and Logic
+
+Pure generative AI models cannot guarantee strict physical inventory conservation or optimal multi-constraint transportation routing without arithmetic hallucination. **Project MedSupply** solves this with a **Neuro-Symbolic / Quantitative OR + GenAI Hybrid Architecture**:
+
+1. **Deterministic Operations Research Handles Quantitative Guarantees**:
+   - **Holt-Winters Exponential Smoothing + CUSUM** detect upward demand regimes and trend shifts early.
+   - **200-Path Paired Monte Carlo FEFO Simulation** quantifies probabilistic 7-day/14-day stockout exposure while modeling exact batch shelf-life depletion.
+   - **SciPy `HiGHS` Min-Cost Flow LP** optimizes transfers subject to cold-chain compatibility, courier transit-vs-expiry cutoff, and **`P80` donor safety buffers**, chained into multi-stop **VRP routes**.
+2. **Context-Aware `shadow-qwen` Assistant Handles Clinical Reasoning & Actions**:
+   - Ingests messy clinical emails/WhatsApp shift notes into validated inventory rows (`POST /api/ai/induce-text`).
+   - Powers a **multi-turn, context-aware Supply Copilot** (`POST /api/ai/copilot`) aware of the user's active view (`active_tab`) and conversation history (`history`), surfacing **one-click executable `suggested_actions`** (authorize transfer, issue PO, simulate `+1 Day`, or inspect view) grounded strictly in verified backend IDs.
+   - Generates concise 3-bullet audit memos inside the Transfer Drawer (`POST /api/ai/transfers/{id}/explain`) with instant deterministic fallback if the private tailnet LLM endpoint is offline.
+
+---
+
+## How the Solution Works
+
+1. **Telemetry Ingestion**: Load the `3×3` benchmark (`NET-3X3`), `6×8` WHO Essential Medicines regional network (`Regional 6x8`), custom CSV upload, or messy clinical shift text via `AI Text Extractor`.
+2. **Forecasting & Expiry Analysis**: Every facility-medicine pair runs Holt-Winters smoothing, CUSUM anomaly classification (`Shortage Fingerprinter`), 200-path FEFO Monte Carlo quantiles, and **SIS Domino Contagion** scoring.
+3. **Optimal Redistribution & EOQ Replenishment**: HiGHS LP balances deficit hospitals against donors holding surplus above their `P80` reserve buffer; EOQ procurement adds supplier orders strictly net of incoming LP transfers.
+4. **Human-in-the-Loop Decision Gate & Dynamic Assistant**: Coordinators review rationales/counterfactuals in the Decision Inbox, query the multi-turn **Shadow-Qwen Copilot**, draft authorization memos, or click contextual action buttons directly from chat.
+5. **18-Day Counterfactual Digital Twin Verification**: Stepping forward in time (`+1d`, `+4d`, or `Auto-Mitigate & Sim 14d`) runs two parallel simulations—comparing **AI-Managed** outcomes (`0 stockouts`) against an **Unmitigated Baseline** (`27 stockouts / 54 missed doses`).
+6. **Audit & Compliance Export**: Every manual adjustment, transfer authorization, PO issuance, and data induction is recorded in an immutable audit log exportable as **CWE-1236 formula-safe CSV** or JSON.
+
+---
+
+## Assumptions Made
+
+| Domain | Engineering / Operational Assumption | Rationale |
+| --- | --- | --- |
+| **Courier Speed & Range** | Average ground speed `42 km/h` + `0.6h` loading/hand-off; `1.32×` road tortuosity on Haversine distance; `450 km` single-hop max & `transit_hours/24 < expiry_days - 1`. | Prevents infeasible long-haul proposals and guarantees transferred lots never expire in transit. |
+| **Inventory Dispatch Rule** | Strict **FEFO (First-Expired, First-Out)** lot consumption across both live wards and the baseline digital twin. | Accurately identifies stranded lots that even FEFO ward consumption cannot finish before expiration. |
+| **Donor Protection** | Donors retain stock covering `P80_daily_burn × donor_min_buffer_days` (default `10d`, `minimum >= 8` units surplus). | Protects sending hospitals against post-transfer stockouts during unexpected demand surges. |
+| **Service Level SLA** | Dual-variance safety stock uses `Z = 2.33` (`99%` SLA) for Vital medicines and `Z = 1.65` (`95%` SLA) for Essential items. | Aligns hospital capital allocation with clinical patient risk severity. |
+| **CSV History Synthesis** | When custom CSV uploads omit 30-day historical time-series, a deterministic weekly seasonal baseline (`±8%`) is generated around `daily_consumption`. | Allows instant plug-and-play real-world onboarding from point-in-time ERP/EHR snapshots. |
+| **Simulation & Governance** | Simulated demand/inventory telemetry (`2026-12-07` anchor); pharmacist verification required before physical drug movement. | Fulfills software intelligence workflow without requiring physical pharmacy integration. |
 
 ---
 
@@ -228,19 +282,21 @@ Project-MedSupply/
 │   │   ├── ai_copilot.py       # Shadow-Qwen client + grounded offline fallbacks
 │   │   └── data_seed.py        # NET-3X3 benchmark & WHO EML Regional (6x8) datasets
 │   ├── tests/
-│   │   └── test_engine.py      # 8 pytest integration tests (LP, twin, CSV, AI, secret safety)
+│   │   └── test_engine.py      # 16 pytest integration, security, concurrency & AI tests
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/         # AiCopilotModal, TransferDrawer, FloatingNavIsland, ui/{...}
+│   │   ├── components/         # AiCopilotModal, TransferDrawer, FloatingNavIsland, ErrorBoundary, ui/{...}
 │   │   ├── pages/              # DashboardView, WorkflowView, RedistributionView, ReportsView, ...
-│   │   ├── engine/             # apiClient.ts + localEngine.ts offline fallback
+│   │   ├── engine/             # apiClient.ts + localEngine.ts + __tests__/engineAndSecurity.test.ts
 │   │   ├── types/supply.ts     # Shared TypeScript interfaces mirroring backend models
+│   │   ├── utils/              # csvExport.ts (CWE-1236 safe), useModalA11y.ts, cx.ts
 │   │   └── App.tsx
 │   └── package.json
 ├── docs/assets/                # Partner logos + compressed WebP website snapshots
 ├── .env.example                # Non-secret Shadow-Qwen config template
 ├── .gitignore                  # Protects .env and build caches from git
+├── LICENSE                     # MIT License
 ├── start-dev.ps1               # Windows one-command launcher (FastAPI + Vite)
 └── README.md
 ```
@@ -288,10 +344,10 @@ Open `http://127.0.0.1:5173`.
 
 ## Verification & Tests
 
-Run both verification suites (backend pytest: 15 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula sanitization, security headers, concurrency, and mocked Shadow-Qwen paths; frontend Vitest: 4 tests covering `LocalSupplyEngine` parity and CWE-1236 CSV escaping):
+Run both verification suites (backend pytest: 16 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula sanitization, security headers, concurrency, multi-turn AI context actions, and mocked Shadow-Qwen paths; frontend Vitest: 4 tests covering `LocalSupplyEngine` parity and CWE-1236 CSV escaping):
 
 ```bash
-# Backend suite (15 tests)
+# Backend suite (16 tests)
 cd backend
 python -m pytest -v
 
@@ -306,3 +362,9 @@ Build and type-check the frontend production bundle:
 cd frontend
 npm run build
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Telemetry and simulations are decision-support tools; licensed pharmacist authorization is required before physical inventory redistribution.

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Brain, ClockCounterClockwise, DownloadSimple, Globe, Sparkle } from "@phosphor-icons/react";
 import { fetchFdaShortages } from "../engine/apiClient";
 import type { DashboardSnapshot, FdaShortageItem } from "../types/supply";
+import { downloadCsv } from "../utils/csvExport";
 import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 
 interface ReportsViewProps {
@@ -39,6 +40,14 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
     URL.revokeObjectURL(url);
   };
 
+  const exportAuditCsv = () => {
+    downloadCsv(
+      `medsupply-audit-ledger-${snapshot.scenario_id}.csv`,
+      ["AuditID", "Timestamp", "ActionType", "Title", "Details", "ValueImpact"],
+      snapshot.audit_log.map((e) => [e.id, e.timestamp, e.action_type, e.title, e.details, e.value_impact])
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="bezel-outer">
@@ -57,6 +66,11 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
                 </span>
               </LiquidButton>
             )}
+            <LiquidButton variant="ghost" onClick={exportAuditCsv}>
+              <span className="inline-flex items-center gap-1.5">
+                <DownloadSimple size={14} weight="light" /> Export Audit CSV
+              </span>
+            </LiquidButton>
             <LiquidButton variant="ghost" onClick={exportJsonReport}>
               <span className="inline-flex items-center gap-1.5">
                 <DownloadSimple size={14} weight="light" /> Export Intelligence JSON

@@ -223,15 +223,17 @@ def get_fda_shortages_context() -> dict[str, object]:
 
 @app.post("/api/ai/copilot", response_model=AiCopilotResponse)
 def run_ai_copilot(req: AiCopilotRequest) -> AiCopilotResponse:
-    """Answer clinical supply-chain questions grounded in live simulation state."""
+    """Answer multi-turn clinical supply-chain questions grounded in live state & user context."""
     with _ENGINE_LOCK:
         snapshot = _ENGINE.analyze()
-    result = answer_supply_copilot(req.question, snapshot)
+    history_dicts = [h.model_dump() for h in req.history]
+    result = answer_supply_copilot(req.question, snapshot, req.active_tab, history_dicts)
     return AiCopilotResponse(
         answer=str(result["answer"]),
         mode=result["mode"],
         model=str(result["model"]),
         fallback_reason=result.get("fallback_reason"),
+        suggested_actions=result.get("suggested_actions", []),
     )
 
 

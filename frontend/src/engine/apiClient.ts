@@ -1,5 +1,6 @@
 import { LocalSupplyEngine, parseCsvToRows } from "./localEngine";
 import type {
+  AiChatTurnInput,
   AiCopilotResponse,
   AiTransferBriefResponse,
   AiUnstructuredParseResponse,
@@ -157,13 +158,21 @@ export async function fetchHealthStatus(): Promise<HealthStatus | null> {
   return tryFetch<HealthStatus>("/api/health", undefined, 2500);
 }
 
-export async function askAiCopilot(question: string, snapshot?: DashboardSnapshot): Promise<AiCopilotResponse> {
+export async function askAiCopilot(
+  question: string,
+  snapshot?: DashboardSnapshot,
+  options?: { activeTab?: string; history?: AiChatTurnInput[] }
+): Promise<AiCopilotResponse> {
   const live = await tryFetch<AiCopilotResponse>(
     "/api/ai/copilot",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({
+        question,
+        active_tab: options?.activeTab ?? "dashboard",
+        history: (options?.history ?? []).slice(-6),
+      }),
     },
     18000
   );
@@ -191,6 +200,15 @@ export async function askAiCopilot(question: string, snapshot?: DashboardSnapsho
     mode: "grounded-fallback",
     model: "shadow-qwen (local fallback)",
     fallback_reason: "FastAPI backend unreachable",
+    suggested_actions: topTrf
+      ? [
+          {
+            action_type: "approve_transfer",
+            target_id: topTrf.id,
+            label: `Authorize ${topTrf.from_facility_code} → ${topTrf.to_facility_code} (${topTrf.units}u)`,
+          },
+        ]
+      : [],
   };
 }
 
