@@ -1,12 +1,6 @@
 <div align="center">
 
-<p>
-  <img src="docs/assets/logo-google-for-developers.webp" alt="Google for Developers" height="36" />
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/assets/logo-hack2skill.webp" alt="Hack2Skill (H2S)" height="36" />
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/assets/logo-build-with-ai.webp" alt="Build with AI" height="44" />
-</p>
+![Google for Developers](./docs/assets/logo-google-for-developers.png) &nbsp;&nbsp; ![Hack2Skill (H2S)](./docs/assets/logo-hack2skill.png) &nbsp;&nbsp; ![Build with AI](./docs/assets/logo-build-with-ai.png)
 
 # Project MedSupply — AI Medicine Supply Intelligence Platform
 
@@ -14,6 +8,9 @@
 
 *Built for **Google for Developers × Hack2Skill — Build with AI (PromptWars)***
 
+**[Live Production App on Vercel](https://project-medsupply-pearl.vercel.app)**
+
+[![Live Demo](https://img.shields.io/badge/Vercel-Live%20Production-000000?logo=vercel&logoColor=white)](https://project-medsupply-pearl.vercel.app)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
@@ -293,9 +290,11 @@ Project-MedSupply/
 │   │   ├── utils/              # csvExport.ts (CWE-1236 safe), useModalA11y.ts, cx.ts
 │   │   └── App.tsx
 │   └── package.json
-├── docs/assets/                # Partner logos + compressed WebP website snapshots
+├── docs/assets/                # PNG partner logos + compressed WebP website snapshots
 ├── .env.example                # Non-secret Shadow-Qwen config template
-├── .gitignore                  # Protects .env and build caches from git
+├── .gitignore                  # Protects .env, .vercel, and build caches from git
+├── .vercelignore               # Keeps local dev caches out of Vercel uploads
+├── vercel.json                 # Vercel Services config (Vite frontend + FastAPI backend)
 ├── LICENSE                     # MIT License
 ├── start-dev.ps1               # Windows one-command launcher (FastAPI + Vite)
 └── README.md
