@@ -1,20 +1,26 @@
 """Pytest verification for Project MedSupply optimization, multi-day simulation, and data induction."""
 
 from concurrent.futures import ThreadPoolExecutor
-import io
 import json
 from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
+import pytest
 
 from app.ai_copilot import reset_shadow_backoff
 from app.data_seed import get_challenge_dataset
 from app.engine import SupplyIntelligenceEngine
-from app.main import app
-from app.models import SimulationConfig
+from app.main import advance_simulation_day, app, get_snapshot, health
+from app.models import AdvanceDayRequest, SimulationConfig
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _client_lifecycle():
+    with client:
+        yield
 
 
 def test_challenge_benchmark_matches_problem_statement():
@@ -281,18 +287,19 @@ def test_transit_expiry_constraint_blocks_unfeasible_transfer():
 def test_concurrent_engine_requests_thread_safety():
     client.post("/api/reset?scenario=challenge")
 
-    def hit_endpoint(i: int) -> int:
+    def hit_handler(i: int) -> bool:
         if i % 3 == 0:
-            r = client.post("/api/advance-day", json={"days": 1})
-        elif i % 3 == 1:
-            r = client.get("/api/snapshot")
-        else:
-            r = client.get("/api/health")
-        return r.status_code
+            snap = advance_simulation_day(AdvanceDayRequest(days=1))
+            return snap.workflow_metrics.current_day >= 1
+        if i % 3 == 1:
+            snap = get_snapshot()
+            return len(snap.facilities) == 3
+        h = health()
+        return h["status"] == "ok"
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        codes = list(pool.map(hit_endpoint, range(12)))
-    assert all(code == 200 for code in codes)
+        results = list(pool.map(hit_handler, range(12)))
+    assert all(results)
 
     after = client.get("/api/snapshot").json()
     assert after["workflow_metrics"]["current_day"] == 4
