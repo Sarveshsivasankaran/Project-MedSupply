@@ -108,7 +108,7 @@ export function SmartRecommendation({
           </p>
         </div>
 
-        <footer className="ui-src__foot">
+        <div className="ui-src__foot">
           <span className="ui-src__signal" data-level={signal} title={signalText[signal]}>
             <span className="ui-src__bars" aria-hidden="true">
               {[1, 2, 3].map((n) => (
@@ -198,7 +198,7 @@ export function SmartRecommendation({
               </button>
             )}
           </div>
-        </footer>
+        </div>
       </section>
     </>
   );

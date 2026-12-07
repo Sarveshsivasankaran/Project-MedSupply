@@ -35,7 +35,7 @@ export function ChangeSummary({ title = "What's changed", period, icon, changes,
         {css}
       </style>
       <section className={["ui-csc", className].filter(Boolean).join(" ")} aria-label={title}>
-        <header className="ui-csc__head">
+        <div className="ui-csc__head">
           <span className="ui-csc__title">
             <span className="ui-csc__icon">{icon ?? <ChangesIcon />}</span>
             <span className="ui-csc__title-text" dir="auto" title={title}>
@@ -47,7 +47,7 @@ export function ChangeSummary({ title = "What's changed", period, icon, changes,
               {period}
             </span>
           )}
-        </header>
+        </div>
         {changes.length > 0 && (
         <dl className="ui-csc__list">
           {changes.map((c, i) => {

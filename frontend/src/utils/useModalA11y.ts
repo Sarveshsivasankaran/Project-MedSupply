@@ -2,18 +2,21 @@ import { useEffect, useRef } from "react";
 
 /**
  * Shared WCAG 2.1 AA modal/drawer accessibility hook:
- * - Closes on Escape key
+ * - Closes on Escape key without losing saved trigger across parent re-renders
  * - Moves initial focus inside dialog container when opened
- * - Restores focus back to triggering element when closed
+ * - Restores focus cleanly back to triggering element when closed
  */
 export function useModalA11y<T extends HTMLElement>(isOpen: boolean, onClose: () => void) {
   const containerRef = useRef<T | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
 
-    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousFocusRef.current = trigger;
 
     const timer = window.setTimeout(() => {
       if (containerRef.current && !containerRef.current.contains(document.activeElement)) {
@@ -24,7 +27,7 @@ export function useModalA11y<T extends HTMLElement>(isOpen: boolean, onClose: ()
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -32,11 +35,17 @@ export function useModalA11y<T extends HTMLElement>(isOpen: boolean, onClose: ()
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKeyDown);
-      if (previousFocusRef.current && document.body.contains(previousFocusRef.current)) {
-        previousFocusRef.current.focus();
+      const restoreTarget = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (restoreTarget) {
+        window.requestAnimationFrame(() => {
+          if (document.body.contains(restoreTarget)) {
+            restoreTarget.focus();
+          }
+        });
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   return containerRef;
 }

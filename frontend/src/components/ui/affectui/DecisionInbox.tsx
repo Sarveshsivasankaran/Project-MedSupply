@@ -61,7 +61,7 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
         {css}
       </style>
       <section className={["ui-dic", className].filter(Boolean).join(" ")} data-clear={open === 0 || undefined}>
-        <header className="ui-dic__head" aria-live="polite">
+        <div className="ui-dic__head" aria-live="polite">
           {open > 0 ? (
             <>
               <AlertIcon />
@@ -75,7 +75,7 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
               <span>All caught up</span>
             </>
           )}
-        </header>
+        </div>
 
         <div className="ui-dic__card">
           {decisions.map((d) => {

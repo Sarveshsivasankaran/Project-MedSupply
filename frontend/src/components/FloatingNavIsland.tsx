@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowsLeftRight,
@@ -22,6 +22,7 @@ import { cx } from "../utils/cx";
 import { MotionHighlight, MotionHighlightItem } from "./ui/animateui/MotionHighlight";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
 import { StatusDot } from "./ui/boardui/StatusDot";
+import { useModalA11y } from "../utils/useModalA11y";
 
 interface FloatingNavIslandProps {
   activeTab: NavTab;
@@ -66,6 +67,8 @@ export function FloatingNavIsland({
   badges,
 }: FloatingNavIslandProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+  const mobileDrawerRef = useModalA11y<HTMLDivElement>(mobileOpen, closeMobile);
 
   const getBadge = (id: NavTab) => {
     if (id === "predictions") return badges.predictions;
@@ -76,7 +79,7 @@ export function FloatingNavIsland({
 
   return (
     <>
-      <div className="sticky top-3 z-40 px-3 sm:px-6 max-w-[1520px] mx-auto">
+      <header className="sticky top-3 z-40 px-3 sm:px-6 max-w-[1520px] mx-auto">
         <nav
           aria-label="Primary workspace navigation"
           className="liquid-island rounded-full px-2.5 py-1.5 flex items-center justify-between gap-1.5"
@@ -86,10 +89,11 @@ export function FloatingNavIsland({
             <button
               type="button"
               onClick={() => onSelect("dashboard")}
+              aria-label="Project MedSupply — Go to Overview"
               className="flex items-center gap-2 cursor-pointer group"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-400/12 border border-teal-400/30 text-teal-300 transition-transform duration-200 group-hover:scale-105">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z" />
                 </svg>
               </span>
@@ -178,16 +182,19 @@ export function FloatingNavIsland({
             <button
               type="button"
               onClick={onOpenCopilot}
+              aria-label="Open Shadow-Qwen AI Supply Copilot"
               className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium border border-teal-400/30 bg-teal-400/12 text-teal-200 hover:bg-teal-400/20 tactile-btn cursor-pointer whitespace-nowrap"
               title="Open Shadow-Qwen AI Supply Copilot"
             >
-              <Sparkle size={13} weight="light" />
+              <Sparkle size={13} weight="light" aria-hidden="true" />
               <span className="hidden sm:inline">Ask AI</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleSimulator}
+              aria-label={showSimulator ? "Hide What-If simulator" : "Show What-If simulator"}
+              aria-pressed={showSimulator}
               className={cx(
                 "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium border tactile-btn cursor-pointer whitespace-nowrap",
                 showSimulator
@@ -195,13 +202,13 @@ export function FloatingNavIsland({
                   : "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]"
               )}
             >
-              <SlidersHorizontal size={13} weight="light" />
+              <SlidersHorizontal size={13} weight="light" aria-hidden="true" />
               <span className="hidden sm:inline">What-If</span>
             </button>
 
-            <LiquidButton variant="primary" onClick={onOpenAdjustModal} className="min-h-[32px] h-8 px-3">
+            <LiquidButton variant="primary" onClick={onOpenAdjustModal} aria-label="Log stock adjustment or CSV data" className="min-h-[32px] h-8 px-3">
               <span className="inline-flex items-center gap-1">
-                <Plus size={12} weight="bold" />
+                <Plus size={12} weight="bold" aria-hidden="true" />
                 <span className="hidden sm:inline">Log Stock</span>
               </span>
             </LiquidButton>
@@ -218,17 +225,22 @@ export function FloatingNavIsland({
             </button>
           </div>
         </nav>
-      </div>
+      </header>
 
       {/* Mobile Fluid Overlay Sheet with Staggered Reveal (Leonxlnx/taste-skill) */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile workspace navigation"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-            className="fixed inset-0 z-50 md:hidden bg-[#090a0e]/92 backdrop-blur-2xl flex flex-col justify-between p-6"
+            className="fixed inset-0 z-50 md:hidden bg-[#090a0e]/92 backdrop-blur-2xl flex flex-col justify-between p-6 focus:outline-none"
           >
             <div className="flex items-center justify-between">
               <span className="font-mono text-xs uppercase tracking-widest text-zinc-400">
