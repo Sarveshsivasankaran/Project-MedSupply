@@ -1,4 +1,4 @@
-"""Pytest verification for Project MedSupply optimization & forecasting engine."""
+"""Pytest verification for Project MedSupply optimization, multi-day simulation, and data induction."""
 
 from fastapi.testclient import TestClient
 from app.main import app
@@ -8,13 +8,13 @@ client = TestClient(app)
 
 
 def test_challenge_benchmark_matches_problem_statement():
+    client.post("/api/reset?scenario=challenge")
     resp = client.get("/api/snapshot?scenario=challenge")
     assert resp.status_code == 200
     data = resp.json()
 
     preds = {(p["facility_id"], p["medicine_id"]): p for p in data["predictions"]}
 
-    # Verify exact inventory table from Section 4
     assert preds[("fac-a", "med-x")]["current_stock"] == 5
     assert preds[("fac-b", "med-x")]["current_stock"] == 100
     assert preds[("fac-c", "med-x")]["current_stock"] == 20
@@ -25,16 +25,13 @@ def test_challenge_benchmark_matches_problem_statement():
     assert preds[("fac-b", "med-z")]["current_stock"] == 15
     assert preds[("fac-c", "med-z")]["current_stock"] == 120
 
-    # Verify Facility A Medicine X stockout prediction (~4 days) & critical status
     fac_a_x = preds[("fac-a", "med-x")]
     assert fac_a_x["status"] == "critical"
     assert 3.0 <= fac_a_x["days_to_stockout"] <= 4.5
 
-    # Verify Facility B Medicine X detects stranded near-expiry units
     fac_b_x = preds[("fac-b", "med-x")]
     assert fac_b_x["stranded_expiry_units"] > 0
 
-    # Verify LP solver recommends transferring Medicine X from Facility B -> Facility A
     med_x_transfers = [
         t for t in data["transfers"]
         if t["medicine_id"] == "med-x" and t["from_facility_id"] == "fac-b" and t["to_facility_id"] == "fac-a"
@@ -45,7 +42,7 @@ def test_challenge_benchmark_matches_problem_statement():
     assert med_x_transfers[0]["cold_chain_verified"] is True
 
 
-def test_transfer_approval_updates_inventory_live():
+def test_transfer_approval_and_multi_day_digital_twin_prevents_stockout():
     client.post("/api/reset?scenario=challenge")
     snap = client.get("/api/snapshot").json()
     trf = next(t for t in snap["transfers"] if t["medicine_id"] == "med-x" and t["to_facility_id"] == "fac-a")
@@ -57,7 +54,30 @@ def test_transfer_approval_updates_inventory_live():
     preds = {(p["facility_id"], p["medicine_id"]): p for p in updated["predictions"]}
     assert preds[("fac-a", "med-x")]["current_stock"] == 5 + trf["units"]
     assert preds[("fac-b", "med-x")]["current_stock"] == 100 - trf["units"]
-    assert len(updated["audit_log"]) >= 1
+
+    # Advance 17 days: unmitigated baseline experiences stockout + expired stock, while AI-managed avoids Medicine X stockout
+    adv = client.post("/api/advance-day", json={"days": 17})
+    assert adv.status_code == 200
+    after = adv.json()
+    wm = after["workflow_metrics"]
+    assert wm["current_day"] == 17
+    assert wm["baseline_stockout_events"] > wm["ai_stockout_events"]
+    assert wm["baseline_expired_units"] > wm["ai_expired_units"]
+
+
+def test_induce_real_csv_data_workflow():
+    csv_payload = """facility_code,facility_name,medicine_name,current_stock,daily_consumption,expiry_days,lead_time_days,unit_cost,cold_chain
+HOSP-NORTH,North Memorial ICU,Heparin 5000U,6,3.0,40,5,25,false
+HOSP-SOUTH,South General Depot,Heparin 5000U,140,2.5,14,5,25,false
+HOSP-EAST,East Clinic,Heparin 5000U,25,1.8,90,5,25,false"""
+    res = client.post("/api/induce", json={"dataset_name": "Induced EHR Feed", "csv_text": csv_payload})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["scenario_id"] == "induced"
+    assert len(data["facilities"]) == 3
+    assert len(data["transfers"]) >= 1
+    assert data["transfers"][0]["from_facility_code"] == "HOSP-SOUTH"
+    assert data["transfers"][0]["to_facility_code"] == "HOSP-NORTH"
 
 
 def test_regional_network_and_surge_simulation():

@@ -2,12 +2,16 @@ import type {
   AiDecisionBrief,
   AuditLogEntry,
   ConsumptionProfile,
+  DailyTimelinePoint,
   DashboardSnapshot,
   Facility,
   ForecastPoint,
   ImpactSummary,
+  InTransitShipment,
+  InduceRowInput,
   InventoryBatch,
   Medicine,
+  PendingPurchaseOrder,
   ProcurementRecommendation,
   ScenarioId,
   SimulationConfig,
@@ -132,7 +136,7 @@ function haversineKm(f1: Facility, f2: Facility): number {
   return Number(Math.max(4.5, 2 * R * Math.asin(Math.sqrt(a)) * 1.32).toFixed(1));
 }
 
-function holtForecast(history: number[], baseDemand: number, surgeMult: number): [number, number, number] {
+function holtForecast(history: number[], baseDemand: number, surgeMult: float): [number, number, number] {
   const arr = history.length ? history : Array(14).fill(baseDemand);
   const alpha = 0.35;
   const beta = 0.15;
@@ -156,6 +160,40 @@ function holtForecast(history: number[], baseDemand: number, surgeMult: number):
   const trendPct = Number((((secondHalf - firstHalf) / Math.max(0.1, firstHalf)) * 100 + (surgeMult - 1) * 100).toFixed(1));
   return [adjusted, stdDev, trendPct];
 }
+type float = number;
+
+export function parseCsvToRows(csvText: string): InduceRowInput[] {
+  const lines = csvText
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(",").map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
+  const rows: InduceRowInput[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map((c) => c.trim());
+    const rec: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      rec[h] = cols[idx] ?? "";
+    });
+    const facCode = rec.facility_code || rec.facility || rec.hospital;
+    const medName = rec.medicine_name || rec.medicine || rec.drug;
+    if (!facCode || !medName) continue;
+    rows.push({
+      facility_code: facCode.toUpperCase(),
+      facility_name: rec.facility_name || `${facCode.toUpperCase()} Clinical Center`,
+      medicine_name: medName,
+      current_stock: Math.max(0, Math.round(Number(rec.current_stock || rec.stock || rec.quantity || 0))),
+      daily_consumption: Math.max(0.2, Number(rec.daily_consumption || rec.daily_burn || rec.demand || 1.5)),
+      expiry_days: Math.max(1, Math.round(Number(rec.expiry_days || rec.days_to_expiry || 60))),
+      lead_time_days: Math.max(1, Math.round(Number(rec.lead_time_days || rec.lead_time || 4))),
+      unit_cost: Math.max(1, Number(rec.unit_cost || rec.cost || 22)),
+      cold_chain_required: ["true", "1", "yes", "cold", "2-8c"].includes((rec.cold_chain_required || rec.cold_chain || "").toLowerCase()),
+    });
+  }
+  return rows;
+}
 
 export class LocalSupplyEngine {
   scenarioId: ScenarioId;
@@ -163,19 +201,35 @@ export class LocalSupplyEngine {
   facilities: Facility[];
   medicines: Medicine[];
   batches: InventoryBatch[];
+  baselineBatches: InventoryBatch[];
   consumption: ConsumptionProfile[];
   config: SimulationConfig;
+  inductionSummary: string | null = null;
   transferDecisions: Record<string, "recommended" | "approved" | "dismissed"> = {};
   poDecisions: Record<string, "recommended" | "ordered" | "dismissed"> = {};
   auditLog: AuditLogEntry[] = [];
+  inTransit: InTransitShipment[] = [];
+  pendingOrders: PendingPurchaseOrder[] = [];
+
+  currentDay = 0;
+  aiStockoutEvents = 0;
+  baselineStockoutEvents = 0;
+  aiMissedDoses = 0;
+  baselineMissedDoses = 0;
+  aiExpiredUnits = 0;
+  baselineExpiredUnits = 0;
+  aiWasteValue = 0;
+  baselineWasteValue = 0;
+  timeline: DailyTimelinePoint[] = [];
 
   constructor(scenarioId: ScenarioId = "challenge") {
-    const seed = getSeedData(scenarioId);
+    const seed = getSeedData(scenarioId === "induced" ? "challenge" : scenarioId);
     this.scenarioId = scenarioId;
     this.scenarioName = seed.scenarioName;
     this.facilities = seed.facilities;
     this.medicines = seed.medicines;
     this.batches = seed.batches.map((b) => ({ ...b }));
+    this.baselineBatches = seed.batches.map((b) => ({ ...b }));
     this.consumption = seed.consumption;
     this.config = {
       scenario_id: scenarioId,
@@ -187,6 +241,92 @@ export class LocalSupplyEngine {
       donor_min_buffer_days: 10,
       blocked_facility_id: null,
     };
+    const initTotal = this.batches.reduce((s, b) => s + b.quantity, 0);
+    this.timeline = [
+      { day: 0, label: "Day 0", ai_total_stock: initTotal, baseline_total_stock: initTotal, ai_stockouts: 0, baseline_stockouts: 0, ai_expired_units: 0, baseline_expired_units: 0 },
+    ];
+  }
+
+  static fromInduced(datasetName: string, rows: InduceRowInput[]): LocalSupplyEngine {
+    const eng = new LocalSupplyEngine("induced");
+    const facCodes = Array.from(new Set(rows.map((r) => r.facility_code.toUpperCase())));
+    const medNames = Array.from(new Set(rows.map((r) => r.medicine_name)));
+    const nF = Math.max(1, facCodes.length);
+
+    eng.facilities = facCodes.map((code, i) => {
+      const angle = (2 * Math.PI * i) / nF - Math.PI / 2;
+      const match = rows.find((r) => r.facility_code.toUpperCase() === code)!;
+      return {
+        id: `ind-${code.toLowerCase()}`,
+        name: match.facility_name || `${code} Medical Center`,
+        code,
+        facility_type: "Induced Facility",
+        region: "Ingested Network",
+        lat: Number((40.7 + 0.08 * Math.sin(angle)).toFixed(4)),
+        lng: Number((-73.95 + 0.1 * Math.cos(angle)).toFixed(4)),
+        map_x: Number((50 + 32 * Math.cos(angle)).toFixed(1)),
+        map_y: Number((50 + 30 * Math.sin(angle)).toFixed(1)),
+        cold_chain_capable: true,
+        capacity_units: 5000,
+      };
+    });
+
+    const facByCode = new Map(eng.facilities.map((f) => [f.code, f.id]));
+    eng.medicines = medNames.map((name, i) => {
+      const sample = rows.find((r) => r.medicine_name === name)!;
+      return {
+        id: `ind-med-${i + 1}`,
+        name,
+        generic_name: name.split("(")[0].trim(),
+        atc_code: `IND-${String(i + 1).padStart(3, "0")}`,
+        category: sample.cold_chain_required ? "Cold Chain" : "Essential Supply",
+        unit: "units",
+        unit_cost: sample.unit_cost,
+        cold_chain_required: sample.cold_chain_required,
+        criticality: "vital",
+        lead_time_days: sample.lead_time_days,
+        min_order_qty: 30,
+        holding_cost_per_unit_day: Number(Math.max(0.04, sample.unit_cost * 0.004).toFixed(3)),
+      };
+    });
+    const medByName = new Map(eng.medicines.map((m) => [m.name, m.id]));
+
+    eng.batches = rows.map((r, i) => ({
+      batch_id: `IND-${String(i + 1).padStart(3, "0")}`,
+      facility_id: facByCode.get(r.facility_code.toUpperCase())!,
+      medicine_id: medByName.get(r.medicine_name)!,
+      quantity: r.current_stock,
+      expiry_days: r.expiry_days,
+      expiry_date: expiryDateStr(r.expiry_days),
+      lot_number: `CSV-${r.facility_code.toUpperCase()}-${i + 1}`,
+    }));
+    eng.baselineBatches = eng.batches.map((b) => ({ ...b }));
+
+    const burnMap = new Map<string, number>();
+    rows.forEach((r) => {
+      const fid = facByCode.get(r.facility_code.toUpperCase())!;
+      const mid = medByName.get(r.medicine_name)!;
+      burnMap.set(`${fid}|${mid}`, r.daily_consumption);
+    });
+    eng.consumption = Array.from(burnMap.entries()).map(([k, burn], idx) => {
+      const [facility_id, medicine_id] = k.split("|");
+      return { facility_id, medicine_id, base_daily_demand: burn, daily_history: makeHistory(burn, 0, 0.08, idx * 0.5) };
+    });
+
+    eng.scenarioName = `${datasetName} (${eng.facilities.length} Facilities • ${eng.medicines.length} Medicines)`;
+    eng.inductionSummary = `Ingested ${rows.length} telemetry records across ${eng.facilities.length} facilities and ${eng.medicines.length} medicines.`;
+    const initTotal = eng.batches.reduce((s, b) => s + b.quantity, 0);
+    eng.timeline = [{ day: 0, label: "Day 0", ai_total_stock: initTotal, baseline_total_stock: initTotal, ai_stockouts: 0, baseline_stockouts: 0, ai_expired_units: 0, baseline_expired_units: 0 }];
+    eng.auditLog = [{ id: "AUD-001", timestamp: "Day 0", action_type: "data_induced", title: "Real-World Dataset Induced", details: eng.inductionSummary, value_impact: 0 }];
+    return eng;
+  }
+
+  private effectiveBurn(fid: string, mid: string): [number, number, number] {
+    const profile = this.consumption.find((c) => c.facility_id === fid && c.medicine_id === mid);
+    const baseDemand = profile?.base_daily_demand ?? 1.0;
+    const history = profile?.daily_history ?? Array(14).fill(baseDemand);
+    const surgeMult = 1 + (!this.config.surge_facility_id || this.config.surge_facility_id === fid ? this.config.surge_pct / 100 : 0);
+    return holtForecast(history, baseDemand, surgeMult);
   }
 
   analyze(): DashboardSnapshot {
@@ -204,10 +344,7 @@ export class LocalSupplyEngine {
         if (!facBatches.length && !profile) continue;
 
         const currentStock = facBatches.reduce((s, b) => s + b.quantity, 0);
-        const baseDemand = profile?.base_daily_demand ?? 1.0;
-        const history = profile?.daily_history ?? Array(14).fill(baseDemand);
-        const surgeMult = 1 + (!this.config.surge_facility_id || this.config.surge_facility_id === fac.id ? this.config.surge_pct / 100 : 0);
-        const [dailyBurn, stdDev, trendPct] = holtForecast(history, baseDemand, surgeMult);
+        const [dailyBurn, stdDev, trendPct] = this.effectiveBurn(fac.id, med.id);
 
         const daysToStockout = Number((currentStock / Math.max(0.1, dailyBurn)).toFixed(1));
         const effLead = med.lead_time_days + this.config.lead_time_delay_days;
@@ -219,7 +356,7 @@ export class LocalSupplyEngine {
           const ratio = (this.config.safety_buffer_days - daysToStockout) / Math.max(1, this.config.safety_buffer_days - effLead);
           riskPct = Number((48 + ratio * 34).toFixed(1));
         } else {
-          riskPct = Math.max(3.5, Number((42 * Math.exp(-0.12 * (daysToStockout - this.config.safety_buffer_days))).toFixed(1)));
+          riskPct = max(3.5, Number((42 * Math.exp(-0.12 * (daysToStockout - this.config.safety_buffer_days))).toFixed(1)));
         }
 
         const status: "critical" | "warning" | "healthy" =
@@ -243,7 +380,7 @@ export class LocalSupplyEngine {
           const spread = Number((1.645 * stdDev * Math.sqrt(d)).toFixed(1));
           return {
             day: d,
-            label: d === 0 ? "Today" : `${d} Days`,
+            label: d === 0 ? `Day ${this.currentDay}` : `+${d}d`,
             projected_stock: proj,
             lower_bound: Math.max(0, Number((proj - spread).toFixed(1))),
             upper_bound: Math.max(0, Number((proj + spread).toFixed(1))),
@@ -279,7 +416,6 @@ export class LocalSupplyEngine {
       }
     }
 
-    // Min-cost greedy optimal matching across edges
     const transfers: TransferProposal[] = [];
     for (const med of this.medicines) {
       const donors: Array<{ pred: StockoutPrediction; cap: number; batch: InventoryBatch }> = [];
@@ -296,9 +432,12 @@ export class LocalSupplyEngine {
         const viable = pred.batches.find((b) => b.expiry_days >= 6 && b.quantity > 0);
         if (cap >= 8 && viable) donors.push({ pred, cap, batch: viable });
 
+        const inboundTransit = this.inTransit
+          .filter((s) => s.to_facility_id === fac.id && s.medicine_id === med.id && s.status === "in_transit")
+          .reduce((acc, s) => acc + s.units, 0);
         const target = Math.ceil(pred.daily_burn_rate * (this.config.safety_buffer_days + 12));
         if (pred.status !== "healthy" || pred.days_to_stockout < this.config.safety_buffer_days + 5) {
-          const need = Math.max(0, target - pred.current_stock);
+          const need = Math.max(0, target - (pred.current_stock + inboundTransit));
           if (need >= 5) recipients.push({ pred, need });
         }
       }
@@ -371,7 +510,6 @@ export class LocalSupplyEngine {
     const prioRank = { critical: 0, high: 1, moderate: 2 };
     transfers.sort((a, b) => prioRank[a.priority] - prioRank[b.priority] || b.value_saved - a.value_saved);
 
-    // Procurement
     const inboundMap = new Map<string, number>();
     for (const t of transfers) {
       if (t.status !== "dismissed") {
@@ -379,6 +517,13 @@ export class LocalSupplyEngine {
         inboundMap.set(k, (inboundMap.get(k) ?? 0) + t.units);
       }
     }
+    for (const o of this.pendingOrders) {
+      if (o.status === "ordered") {
+        const k = `${o.facility_id}|${o.medicine_id}`;
+        inboundMap.set(k, (inboundMap.get(k) ?? 0) + o.units);
+      }
+    }
+
     const procurements: ProcurementRecommendation[] = [];
     for (const pred of predictions) {
       const med = medMap.get(pred.medicine_id)!;
@@ -468,7 +613,7 @@ export class LocalSupplyEngine {
     const activeTrf = transfers.filter((t) => t.status !== "dismissed");
     const coveredKeys = new Set([
       ...activeTrf.map((t) => `${t.to_facility_id}|${t.medicine_id}`),
-      ...procurements.filter((po) => po.status === "ordered").map((po) => `${po.facility_id}|${po.medicine_id}`),
+      ...procurements.filter((po) => po.status == "ordered").map((po) => `${po.facility_id}|${po.medicine_id}`),
     ]);
     const coveredCount = atRiskPreds.filter((p) => coveredKeys.has(`${p.facility_id}|${p.medicine_id}`)).length;
     const totalStranded = predictions.reduce((s, p) => s + p.stranded_expiry_units, 0);
@@ -503,20 +648,40 @@ export class LocalSupplyEngine {
       procurements,
       ai_briefs: briefs,
       impact,
-      audit_log: [...this.auditLog].reverse().slice(0, 25),
+      audit_log: [...this.auditLog].reverse().slice(0, 30),
+      in_transit: [...this.inTransit].reverse(),
+      pending_orders: [...this.pendingOrders].reverse(),
+      workflow_metrics: {
+        current_day: this.currentDay,
+        sim_date: expiryDateStr(this.currentDay),
+        ai_stockout_events: this.aiStockoutEvents,
+        baseline_stockout_events: this.baselineStockoutEvents,
+        ai_missed_doses: Number(this.aiMissedDoses.toFixed(1)),
+        baseline_missed_doses: Number(this.baselineMissedDoses.toFixed(1)),
+        ai_expired_units: this.aiExpiredUnits,
+        baseline_expired_units: this.baselineExpiredUnits,
+        ai_waste_value: Number(this.aiWasteValue.toFixed(2)),
+        baseline_waste_value: Number(this.baselineWasteValue.toFixed(2)),
+        in_transit_count: this.inTransit.filter((s) => s.status === "in_transit").length,
+        delivered_count: this.inTransit.filter((s) => s.status === "delivered").length,
+        pending_po_count: this.pendingOrders.filter((o) => o.status === "ordered").length,
+        received_po_count: this.pendingOrders.filter((o) => o.status === "received").length,
+        timeline: this.timeline,
+      },
+      induction_summary: this.inductionSummary,
     };
   }
 
   decideTransfer(transferId: string, decision: "approve" | "dismiss"): DashboardSnapshot {
     const snap = this.analyze();
-    const target = snap.transfers.find((t) => t.id === transferId);
+    const target = snap.transfers.find((t) => t.id == transferId);
     if (!target) return snap;
     if (decision === "approve" && target.status !== "approved") {
       let rem = target.units;
       const donorBatches = this.batches
         .filter((b) => b.facility_id === target.from_facility_id && b.medicine_id === target.medicine_id && b.quantity > 0)
         .sort((a, b) => a.expiry_days - b.expiry_days);
-      const expDate = donorBatches[0]?.expiry_date ?? expiryDateStr(target.batch_expiry_days);
+      const expDate = donorBatches[0]?.expiry_date ?? expiryDateStr(this.currentDay + target.batch_expiry_days);
       for (const b of donorBatches) {
         if (rem <= 0) break;
         const take = Math.min(b.quantity, rem);
@@ -524,7 +689,23 @@ export class LocalSupplyEngine {
         rem -= take;
       }
       const moved = target.units - rem;
-      if (moved > 0) {
+      const etaDays = target.transit_hours <= 2.5 ? 0 : 1;
+      this.inTransit.push({
+        id: `SHP-${String(this.inTransit.length + 1).padStart(3, "0")}`,
+        transfer_id: transferId,
+        medicine_id: target.medicine_id,
+        medicine_name: target.medicine_name,
+        from_facility_code: target.from_facility_code,
+        to_facility_id: target.to_facility_id,
+        to_facility_code: target.to_facility_code,
+        units: moved,
+        batch_id: target.batch_id,
+        batch_expiry_days: target.batch_expiry_days,
+        eta_days: etaDays,
+        days_remaining: etaDays,
+        status: etaDays === 0 ? "delivered" : "in_transit",
+      });
+      if (etaDays === 0 && moved > 0) {
         this.batches.push({
           batch_id: `${target.batch_id}-TRF`,
           facility_id: target.to_facility_id,
@@ -538,10 +719,10 @@ export class LocalSupplyEngine {
       this.transferDecisions[transferId] = "approved";
       this.auditLog.push({
         id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: `Day ${this.currentDay}`,
         action_type: "transfer_approved",
-        title: `Approved Transfer: ${moved} ${target.medicine_name.split("(")[0].trim()}`,
-        details: `${target.from_facility_code} → ${target.to_facility_code} (Batch ${target.batch_id})`,
+        title: `Authorized Transfer: ${moved} ${target.medicine_name.split("(")[0].trim()}`,
+        details: `${target.from_facility_code} → ${target.to_facility_code} (${etaDays === 0 ? "Same-day delivered" : `In transit, ETA ${etaDays}d`})`,
         value_impact: target.value_saved,
       });
     } else if (decision === "dismiss") {
@@ -556,9 +737,23 @@ export class LocalSupplyEngine {
     if (!target) return snap;
     this.poDecisions[poId] = decision === "approve" ? "ordered" : "dismissed";
     if (decision === "approve") {
+      const fac = this.facilities.find((f) => f.id === target.facility_id);
+      this.pendingOrders.push({
+        id: `ORD-${String(this.pendingOrders.length + 1).padStart(3, "0")}`,
+        po_id: poId,
+        medicine_id: target.medicine_id,
+        medicine_name: target.medicine_name,
+        facility_id: target.facility_id,
+        facility_code: fac?.code ?? target.facility_id,
+        units: target.recommended_order_units,
+        eta_days: target.lead_time_days,
+        days_remaining: target.lead_time_days,
+        estimated_cost: target.estimated_cost,
+        status: "ordered",
+      });
       this.auditLog.push({
         id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: `Day ${this.currentDay}`,
         action_type: "po_placed",
         title: `Placed PO: ${target.recommended_order_units} units ${target.medicine_name.split("(")[0].trim()}`,
         details: `Supplier dispatch to ${target.facility_name} (ETA ${target.lead_time_days}d)`,
@@ -570,32 +765,26 @@ export class LocalSupplyEngine {
 
   adjustStock(facilityId: string, medicineId: string, delta: number, expiryDays: number, reason: string): DashboardSnapshot {
     if (delta >= 0) {
-      this.batches.push({
-        batch_id: `ADJ-${this.batches.length + 1}`,
-        facility_id: facilityId,
-        medicine_id: medicineId,
-        quantity: delta,
-        expiry_days: expiryDays,
-        expiry_date: expiryDateStr(expiryDays),
-        lot_number: "MANUAL-ADJ",
-      });
+      const expDate = expiryDateStr(this.currentDay + expiryDays);
+      this.batches.push({ batch_id: `ADJ-${this.batches.length + 1}`, facility_id: facilityId, medicine_id: medicineId, quantity: delta, expiry_days: expiryDays, expiry_date: expDate, lot_number: "MANUAL-ADJ" });
+      this.baselineBatches.push({ batch_id: `ADJ-B-${this.baselineBatches.length + 1}`, facility_id: facilityId, medicine_id: medicineId, quantity: delta, expiry_days: expiryDays, expiry_date: expDate, lot_number: "MANUAL-ADJ" });
     } else {
-      let rem = Math.abs(delta);
-      const facBatches = this.batches
-        .filter((b) => b.facility_id === facilityId && b.medicine_id === medicineId && b.quantity > 0)
-        .sort((a, b) => a.expiry_days - b.expiry_days);
-      for (const b of facBatches) {
-        if (rem <= 0) break;
-        const take = Math.min(b.quantity, rem);
-        b.quantity -= take;
-        rem -= take;
+      for (const pool of [this.batches, this.baselineBatches]) {
+        let rem = Math.abs(delta);
+        const facBatches = pool.filter((b) => b.facility_id === facilityId && b.medicine_id === medicineId && b.quantity > 0).sort((a, b) => a.expiry_days - b.expiry_days);
+        for (const b of facBatches) {
+          if (rem <= 0) break;
+          const take = Math.min(b.quantity, rem);
+          b.quantity -= take;
+          rem -= take;
+        }
       }
     }
     const med = this.medicines.find((m) => m.id === medicineId);
     const fac = this.facilities.find((f) => f.id === facilityId);
     this.auditLog.push({
       id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`,
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: `Day ${this.currentDay}`,
       action_type: "stock_adjusted",
       title: `Inventory ${delta >= 0 ? "+" : ""}${delta} ${med?.name.split("(")[0].trim() ?? medicineId} @ ${fac?.code ?? facilityId}`,
       details: reason,
@@ -603,4 +792,99 @@ export class LocalSupplyEngine {
     });
     return this.analyze();
   }
+
+  private consumeOneDay(pool: InventoryBatch[], isBaseline: boolean) {
+    let stockouts = 0;
+    let missed = 0;
+    let expired = 0;
+    let wasteVal = 0;
+    for (const b of pool) {
+      if (b.quantity <= 0) continue;
+      b.expiry_days -= 1;
+      if (b.expiry_days <= 0) {
+        const med = this.medicines.find((m) => m.id === b.medicine_id);
+        const cost = med?.unit_cost ?? 20;
+        expired += b.quantity;
+        wasteVal += b.quantity * cost;
+        if (!isBaseline) {
+          this.auditLog.push({ id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`, timestamp: `Day ${this.currentDay}`, action_type: "expiry_waste", title: `Lot Expired: ${b.batch_id} (${b.quantity}u)`, details: `${med?.name ?? b.medicine_id}`, value_impact: Number((b.quantity * cost).toFixed(2)) });
+        }
+        b.quantity = 0;
+      }
+    }
+    for (const fac of this.facilities) {
+      for (const med of this.medicines) {
+        if (!this.consumption.some((c) => c.facility_id === fac.id && c.medicine_id === med.id)) continue;
+        const [burn] = this.effectiveBurn(fac.id, med.id);
+        let rem = Math.max(1, Math.round(burn));
+        const facBatches = pool.filter((b) => b.facility_id === fac.id && b.medicine_id === med.id && b.quantity > 0).sort((a, b) => a.expiry_days - b.expiry_days);
+        for (const b of facBatches) {
+          if (rem <= 0) break;
+          const take = Math.min(b.quantity, rem);
+          b.quantity -= take;
+          rem -= take;
+        }
+        if (rem > 0) {
+          stockouts += 1;
+          missed += rem;
+          if (!isBaseline) {
+            this.auditLog.push({ id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`, timestamp: `Day ${this.currentDay}`, action_type: "stockout_event", title: `Stockout @ ${fac.code}: ${med.name.split("(")[0].trim()}`, details: `${rem} ${med.unit} unmet demand`, value_impact: 0 });
+          }
+        }
+      }
+    }
+    return { stockouts, missed, expired, wasteVal };
+  }
+
+  advanceDays(days = 1): DashboardSnapshot {
+    for (let d = 0; d < days; d++) {
+      this.currentDay += 1;
+      for (const shp of this.inTransit) {
+        if (shp.status === "in_transit") {
+          shp.days_remaining = Math.max(0, shp.days_remaining - 1);
+          if (shp.days_remaining === 0) {
+            shp.status = "delivered";
+            this.batches.push({ batch_id: `${shp.batch_id}-DEL`, facility_id: shp.to_facility_id, medicine_id: shp.medicine_id, quantity: shp.units, expiry_days: Math.max(2, shp.batch_expiry_days - this.currentDay), expiry_date: expiryDateStr(Math.max(2, shp.batch_expiry_days)), lot_number: `TRF-${shp.from_facility_code}` });
+            this.auditLog.push({ id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`, timestamp: `Day ${this.currentDay}`, action_type: "transfer_delivered", title: `Transfer Delivered: ${shp.units}u ${shp.medicine_name.split("(")[0].trim()}`, details: `${shp.from_facility_code} → ${shp.to_facility_code}`, value_impact: 0 });
+          }
+        }
+      }
+      for (const ord of this.pendingOrders) {
+        if (ord.status === "ordered") {
+          ord.days_remaining = Math.max(0, ord.days_remaining - 1);
+          if (ord.days_remaining === 0) {
+            ord.status = "received";
+            this.batches.push({ batch_id: `PO-${ord.id}`, facility_id: ord.facility_id, medicine_id: ord.medicine_id, quantity: ord.units, expiry_days: 180, expiry_date: expiryDateStr(this.currentDay + 180), lot_number: ord.po_id });
+            this.auditLog.push({ id: `AUD-${String(this.auditLog.length + 1).padStart(3, "0")}`, timestamp: `Day ${this.currentDay}`, action_type: "po_received", title: `Supplier Order Received: ${ord.units}u ${ord.medicine_name.split("(")[0].trim()}`, details: `Stocked at ${ord.facility_code}`, value_impact: ord.estimated_cost });
+          }
+        }
+      }
+      const ai = this.consumeOneDay(this.batches, false);
+      const base = this.consumeOneDay(this.baselineBatches, true);
+      this.aiStockoutEvents += ai.stockouts;
+      this.aiMissedDoses += ai.missed;
+      this.aiExpiredUnits += ai.expired;
+      this.aiWasteValue += ai.wasteVal;
+      this.baselineStockoutEvents += base.stockouts;
+      this.baselineMissedDoses += base.missed;
+      this.baselineExpiredUnits += base.expired;
+      this.baselineWasteValue += base.wasteVal;
+
+      this.timeline.push({
+        day: this.currentDay,
+        label: `Day ${this.currentDay}`,
+        ai_total_stock: this.batches.reduce((s, b) => s + b.quantity, 0),
+        baseline_total_stock: this.baselineBatches.reduce((s, b) => s + b.quantity, 0),
+        ai_stockouts: this.aiStockoutEvents,
+        baseline_stockouts: this.baselineStockoutEvents,
+        ai_expired_units: this.aiExpiredUnits,
+        baseline_expired_units: this.baselineExpiredUnits,
+      });
+    }
+    return this.analyze();
+  }
+}
+
+function max(a: number, b: number): number {
+  return Math.max(a, b);
 }

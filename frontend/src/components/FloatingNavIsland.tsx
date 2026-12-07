@@ -8,6 +8,7 @@ import {
   Heartbeat,
   List,
   Package,
+  PlayCircle,
   Plus,
   ShoppingBag,
   SlidersHorizontal,
@@ -41,6 +42,7 @@ interface FloatingNavIslandProps {
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Heartbeat }> = [
   { id: "dashboard", label: "Overview", icon: Heartbeat },
+  { id: "workflow", label: "Workflow", icon: PlayCircle },
   { id: "inventory", label: "Inventory", icon: Package },
   { id: "predictions", label: "Forecasts", icon: ChartLine },
   { id: "redistribution", label: "Redistribute", icon: ArrowsLeftRight },

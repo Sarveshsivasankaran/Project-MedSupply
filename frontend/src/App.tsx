@@ -10,9 +10,11 @@ import { CommandPalette } from "./components/ui/boardui/CommandPalette";
 import { playBenchoTick } from "./components/ui/bencho/sound";
 import {
   adjustInventory,
+  advanceSimulationDays,
   decideProcurement,
   decideTransfer,
   fetchSnapshot,
+  induceRealData,
   resetScenario,
   updateSimulation,
 } from "./engine/apiClient";
@@ -23,6 +25,7 @@ import { ProcurementView } from "./pages/ProcurementView";
 import { RedistributionView } from "./pages/RedistributionView";
 import { ReportsView } from "./pages/ReportsView";
 import { SettingsView } from "./pages/SettingsView";
+import { WorkflowView } from "./pages/WorkflowView";
 import type {
   DashboardSnapshot,
   NavTab,
@@ -36,6 +39,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [engineMode, setEngineMode] = useState<"fastapi" | "local">("local");
   const [computing, setComputing] = useState(false);
+  const [autoPlaying, setAutoPlaying] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [showSimulator, setShowSimulator] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -55,7 +59,7 @@ export function App() {
     fetchSnapshot("challenge").then((res) => {
       setSnapshot(res.snapshot);
       setEngineMode(res.mode);
-      setTimeout(() => setComputing(false), 600);
+      setTimeout(() => setComputing(false), 500);
     });
   }, []);
 
@@ -70,7 +74,22 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    if (!autoPlaying) return;
+    const timer = window.setInterval(async () => {
+      const res = await advanceSimulationDays(1);
+      setSnapshot(res.snapshot);
+      setEngineMode(res.mode);
+      if (res.snapshot.workflow_metrics.current_day >= 18) {
+        setAutoPlaying(false);
+        notify("Completed 18-day closed-loop workflow simulation.");
+      }
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [autoPlaying, notify]);
+
   const handleSwitchScenario = async (scenario: ScenarioId) => {
+    setAutoPlaying(false);
     playBenchoTick(soundEnabled, 740);
     setComputing(true);
     const res = await fetchSnapshot(scenario);
@@ -93,6 +112,7 @@ export function App() {
   };
 
   const handleReset = async () => {
+    setAutoPlaying(false);
     playBenchoTick(soundEnabled, 520);
     const scenario = snapshot?.scenario_id ?? "challenge";
     setComputing(true);
@@ -100,7 +120,50 @@ export function App() {
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
     setTimeout(() => setComputing(false), 400);
-    notify("Simulation state reset to clean baseline.");
+    notify("Simulation reset to Day 0 baseline.");
+  };
+
+  const handleAdvanceDays = async (days: number) => {
+    playBenchoTick(soundEnabled, 680);
+    const res = await advanceSimulationDays(days);
+    setSnapshot(res.snapshot);
+    setEngineMode(res.mode);
+    notify(`Advanced simulation +${days} day${days > 1 ? "s" : ""} (Day ${res.snapshot.workflow_metrics.current_day}).`);
+  };
+
+  const handleInduceData = async (datasetName: string, csvText: string) => {
+    setAutoPlaying(false);
+    setComputing(true);
+    const res = await induceRealData({ dataset_name: datasetName, csv_text: csvText });
+    setSnapshot(res.snapshot);
+    setEngineMode(res.mode);
+    setTimeout(() => setComputing(false), 450);
+    notify(`Induced "${datasetName}" — ${res.snapshot.transfers.length} LP transfers generated.`);
+  };
+
+  const handleRunGuidedAutopilot = async () => {
+    if (!snapshot) return;
+    setAutoPlaying(false);
+    setComputing(true);
+    let current = snapshot;
+    for (let day = 0; day < 14; day++) {
+      for (const trf of current.transfers.filter((t) => t.status === "recommended")) {
+        const r = await decideTransfer(trf.id, "approve");
+        current = r.snapshot;
+      }
+      for (const po of current.procurements.filter((p) => p.status === "recommended")) {
+        const r = await decideProcurement(po.id, "approve");
+        current = r.snapshot;
+      }
+      const adv = await advanceSimulationDays(1);
+      current = adv.snapshot;
+      setEngineMode(adv.mode);
+    }
+    setSnapshot(current);
+    setComputing(false);
+    notify(
+      `Closed-loop 14-day AI autopilot complete: ${current.workflow_metrics.baseline_stockout_events} baseline outages vs ${current.workflow_metrics.ai_stockout_events} AI outages.`
+    );
   };
 
   const handleTransferDecision = async (id: string, decision: "approve" | "dismiss") => {
@@ -108,7 +171,7 @@ export function App() {
     const res = await decideTransfer(id, decision);
     setSnapshot(res.snapshot);
     setEngineMode(res.mode);
-    notify(decision === "approve" ? `Executed transfer ${id} and updated facility ledgers.` : `Deferred proposal ${id}.`);
+    notify(decision === "approve" ? `Authorized transfer ${id} and updated facility ledgers.` : `Deferred proposal ${id}.`);
   };
 
   const handleProcurementDecision = async (id: string, decision: "approve" | "dismiss") => {
@@ -175,9 +238,13 @@ export function App() {
       <main className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-5 space-y-5">
         <HeroTelemetryStrip
           scenarioId={snapshot.scenario_id}
+          currentDay={snapshot.workflow_metrics.current_day}
+          simDate={snapshot.workflow_metrics.sim_date}
           impact={snapshot.impact}
           computing={computing}
           onSwitchScenario={handleSwitchScenario}
+          onAdvanceOneDay={() => handleAdvanceDays(1)}
+          onOpenWorkflow={() => setActiveTab("workflow")}
           onReset={handleReset}
         />
 
@@ -199,6 +266,17 @@ export function App() {
             onApproveProcurement={(id) => handleProcurementDecision(id, "approve")}
             onInspectTransfer={setSelectedTransfer}
             onInspectPrediction={setSelectedPrediction}
+          />
+        )}
+        {activeTab === "workflow" && (
+          <WorkflowView
+            snapshot={snapshot}
+            autoPlaying={autoPlaying}
+            onAdvanceDays={handleAdvanceDays}
+            onToggleAutoPlay={() => setAutoPlaying((v) => !v)}
+            onReset={handleReset}
+            onInduceData={handleInduceData}
+            onRunGuidedAutopilot={handleRunGuidedAutopilot}
           />
         )}
         {activeTab === "inventory" && (

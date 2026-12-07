@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Literal
 import urllib.request
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.data_seed import get_challenge_dataset, get_regional_dataset
-from app.engine import SupplyIntelligenceEngine
+from app.engine import SupplyIntelligenceEngine, build_engine_from_induced_data
 from app.models import (
     ActionDecisionRequest,
+    AdvanceDayRequest,
     DashboardSnapshot,
+    InduceDataRequest,
     SimulationConfig,
     StockAdjustRequest,
 )
@@ -21,7 +22,7 @@ from app.models import (
 app = FastAPI(
     title="Project MedSupply API",
     description="AI-Powered Medicine Supply Intelligence, FEFO Expiry & LP Redistribution Engine",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -53,9 +54,9 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/snapshot", response_model=DashboardSnapshot)
-def get_snapshot(scenario: Literal["challenge", "regional"] | None = Query(default=None)) -> DashboardSnapshot:
+def get_snapshot(scenario: Literal["challenge", "regional", "induced"] | None = Query(default=None)) -> DashboardSnapshot:
     global _ENGINE
-    if scenario and scenario != _ENGINE.scenario_id:
+    if scenario and scenario != _ENGINE.scenario_id and scenario in ("challenge", "regional"):
         _ENGINE = _create_engine(scenario)
     return _ENGINE.analyze()
 
@@ -63,7 +64,7 @@ def get_snapshot(scenario: Literal["challenge", "regional"] | None = Query(defau
 @app.post("/api/simulate", response_model=DashboardSnapshot)
 def update_simulation(config: SimulationConfig) -> DashboardSnapshot:
     global _ENGINE
-    if config.scenario_id != _ENGINE.scenario_id:
+    if config.scenario_id != _ENGINE.scenario_id and config.scenario_id in ("challenge", "regional"):
         _ENGINE = _create_engine(config.scenario_id, config)
     else:
         _ENGINE.config = config
@@ -71,10 +72,26 @@ def update_simulation(config: SimulationConfig) -> DashboardSnapshot:
 
 
 @app.post("/api/reset", response_model=DashboardSnapshot)
-def reset_scenario(scenario: Literal["challenge", "regional"] = Query(default="challenge")) -> DashboardSnapshot:
+def reset_scenario(scenario: Literal["challenge", "regional", "induced"] = Query(default="challenge")) -> DashboardSnapshot:
     global _ENGINE
-    _ENGINE = _create_engine(scenario)
+    target = "challenge" if scenario == "induced" else scenario
+    _ENGINE = _create_engine(target)
     return _ENGINE.analyze()
+
+
+@app.post("/api/advance-day", response_model=DashboardSnapshot)
+def advance_simulation_day(req: AdvanceDayRequest) -> DashboardSnapshot:
+    return _ENGINE.advance_days(req.days)
+
+
+@app.post("/api/induce", response_model=DashboardSnapshot)
+def induce_real_data(req: InduceDataRequest) -> DashboardSnapshot:
+    global _ENGINE
+    try:
+        _ENGINE = build_engine_from_induced_data(req)
+        return _ENGINE.analyze()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/transfers/{transfer_id}/decision", response_model=DashboardSnapshot)

@@ -1,8 +1,10 @@
-"""AI Forecasting, FEFO Expiry Detection, SciPy LP Redistribution & Procurement Engine."""
+"""AI Forecasting, FEFO Expiry Detection, SciPy LP Redistribution, Digital Twin & Data Induction Engine."""
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime, timedelta
+import io
 import math
 from typing import Optional
 import numpy as np
@@ -12,16 +14,22 @@ from app.models import (
     AiDecisionBrief,
     AuditLogEntry,
     ConsumptionProfile,
+    DailyTimelinePoint,
     DashboardSnapshot,
     Facility,
     ForecastPoint,
     ImpactSummary,
+    InduceDataRequest,
+    InduceRow,
+    InTransitShipment,
     InventoryBatch,
     Medicine,
+    PendingPurchaseOrder,
     ProcurementRecommendation,
     SimulationConfig,
     StockoutPrediction,
     TransferProposal,
+    WorkflowTwinMetrics,
 )
 
 
@@ -32,8 +40,12 @@ def _haversine_km(f1: Facility, f2: Facility) -> float:
     dlon = lon2 - lon1
     a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     km = 2 * r * math.asin(math.sqrt(a))
-    # Road distance factor ~1.32x straight-line
     return round(max(4.5, km * 1.32), 1)
+
+
+def _sim_date_str(day_offset: int) -> str:
+    dt = datetime(2026, 12, 7) + timedelta(days=day_offset)
+    return dt.strftime("%d %b %Y")
 
 
 def _holt_forecast(history: list[float], base_demand: float, surge_mult: float) -> tuple[float, float, float]:
@@ -50,7 +62,6 @@ def _holt_forecast(history: list[float], base_demand: float, surge_mult: float) 
         level = alpha * val + (1 - alpha) * (level + trend)
         trend = beta * (level - prev_level) + (1 - beta) * trend
 
-    # Blend stabilized Holt rate with base demand & apply simulation surge multiplier
     raw_rate = max(0.25, 0.55 * (level + trend) + 0.45 * base_demand)
     adjusted_rate = round(raw_rate * surge_mult, 2)
     std_dev = float(np.std(residuals)) if len(residuals) > 2 else adjusted_rate * 0.12
@@ -73,7 +84,6 @@ def _compute_fefo_stranded(batches: list[InventoryBatch], daily_burn: float, war
     earliest_date = ordered[0].expiry_date
     expiring_soon = sum(b.quantity for b in ordered if b.expiry_days <= warning_days)
 
-    # FEFO simulation: cumulative consumption available before each batch's expiry
     consumed_so_far = 0.0
     stranded = 0
     for b in ordered:
@@ -86,7 +96,7 @@ def _compute_fefo_stranded(batches: list[InventoryBatch], daily_burn: float, war
     return expiring_soon, stranded, earliest_days, earliest_date
 
 
-def _build_forecast_series(current_stock: int, daily_burn: float, std_dev: float, safety_buffer_days: int) -> list[ForecastPoint]:
+def _build_forecast_series(current_stock: int, daily_burn: float, std_dev: float, safety_buffer_days: int, current_day: int) -> list[ForecastPoint]:
     horizon = [0, 3, 7, 10, 14]
     safety_threshold = round(daily_burn * safety_buffer_days, 1)
     series: list[ForecastPoint] = []
@@ -95,7 +105,7 @@ def _build_forecast_series(current_stock: int, daily_burn: float, std_dev: float
         spread = round(1.645 * std_dev * math.sqrt(max(0, d)), 1)
         lower = max(0.0, round(proj - spread, 1))
         upper = max(0.0, round(proj + spread, 1))
-        label = "Today" if d == 0 else f"{d} Days"
+        label = f"Day {current_day}" if d == 0 else f"+{d}d"
         series.append(
             ForecastPoint(
                 day=d,
@@ -110,7 +120,7 @@ def _build_forecast_series(current_stock: int, daily_burn: float, std_dev: float
 
 
 class SupplyIntelligenceEngine:
-    """Stateful simulation & optimization engine backing the REST API."""
+    """Stateful simulation, digital twin, and optimization engine backing the REST API."""
 
     def __init__(
         self,
@@ -121,23 +131,69 @@ class SupplyIntelligenceEngine:
         batches: list[InventoryBatch],
         consumption: list[ConsumptionProfile],
         config: Optional[SimulationConfig] = None,
+        induction_summary: Optional[str] = None,
     ) -> None:
         self.scenario_id = scenario_id
         self.scenario_name = scenario_name
         self.facilities = {f.id: f for f in facilities}
         self.medicines = {m.id: m for m in medicines}
         self.batches = [b.model_copy() for b in batches]
+        # Parallel unmitigated baseline twin (never receives transfers or POs)
+        self.baseline_batches = [b.model_copy() for b in batches]
         self.consumption = {(c.facility_id, c.medicine_id): c for c in consumption}
         self.config = config or SimulationConfig(scenario_id=scenario_id)  # type: ignore[arg-type]
+        self.induction_summary = induction_summary
+
         self.transfer_decisions: dict[str, str] = {}
         self.po_decisions: dict[str, str] = {}
         self.audit_log: list[AuditLogEntry] = []
+        self.in_transit: list[InTransitShipment] = []
+        self.pending_orders: list[PendingPurchaseOrder] = []
+
+        self.current_day = 0
+        self.ai_stockout_events = 0
+        self.baseline_stockout_events = 0
+        self.ai_missed_doses = 0.0
+        self.baseline_missed_doses = 0.0
+        self.ai_expired_units = 0
+        self.baseline_expired_units = 0
+        self.ai_waste_value = 0.0
+        self.baseline_waste_value = 0.0
+        self.timeline: list[DailyTimelinePoint] = [
+            DailyTimelinePoint(
+                day=0,
+                label="Day 0",
+                ai_total_stock=sum(b.quantity for b in self.batches),
+                baseline_total_stock=sum(b.quantity for b in self.baseline_batches),
+                ai_stockouts=0,
+                baseline_stockouts=0,
+                ai_expired_units=0,
+                baseline_expired_units=0,
+            )
+        ]
+
+        if induction_summary:
+            self.audit_log.append(
+                AuditLogEntry(
+                    id="AUD-001",
+                    timestamp="Day 0",
+                    action_type="data_induced",
+                    title="Real-World Dataset Induced",
+                    details=induction_summary,
+                )
+            )
+
+    def _effective_burn(self, fid: str, mid: str) -> tuple[float, float, float]:
+        profile = self.consumption.get((fid, mid))
+        base_demand = profile.base_daily_demand if profile else 1.0
+        history = profile.daily_history if profile else [base_demand] * 14
+        surge_mult = 1.0 + (self.config.surge_pct / 100.0 if self.config.surge_facility_id in (None, "", fid) else 0.0)
+        return _holt_forecast(history, base_demand, surge_mult)
 
     def analyze(self) -> DashboardSnapshot:
         predictions: list[StockoutPrediction] = []
         pred_map: dict[tuple[str, str], StockoutPrediction] = {}
 
-        # 1. Predictive Stockout + FEFO Expiry Analysis per (facility, medicine)
         for fid, fac in self.facilities.items():
             for mid, med in self.medicines.items():
                 fac_batches = sorted(
@@ -149,15 +205,10 @@ class SupplyIntelligenceEngine:
                     continue
 
                 current_stock = sum(b.quantity for b in fac_batches)
-                base_demand = profile.base_daily_demand if profile else 1.0
-                history = profile.daily_history if profile else [base_demand] * 14
-                surge_mult = 1.0 + (self.config.surge_pct / 100.0 if self.config.surge_facility_id in (None, "", fid) else 0.0)
-                daily_burn, std_dev, trend_pct = _holt_forecast(history, base_demand, surge_mult)
-
+                daily_burn, std_dev, trend_pct = self._effective_burn(fid, mid)
                 days_to_stockout = round(current_stock / max(0.1, daily_burn), 1)
                 effective_lead = med.lead_time_days + self.config.lead_time_delay_days
 
-                # Logistic risk score combining buffer coverage vs lead time + safety buffer
                 if days_to_stockout <= effective_lead:
                     risk_pct = min(99.0, round(82.0 + (effective_lead - days_to_stockout) * 4.5, 1))
                 elif days_to_stockout <= self.config.safety_buffer_days:
@@ -198,25 +249,35 @@ class SupplyIntelligenceEngine:
                     expiring_soon_units=exp_soon,
                     stranded_expiry_units=stranded,
                     batches=fac_batches,
-                    forecast_series=_build_forecast_series(current_stock, daily_burn, std_dev, self.config.safety_buffer_days),
+                    forecast_series=_build_forecast_series(current_stock, daily_burn, std_dev, self.config.safety_buffer_days, self.current_day),
                 )
                 predictions.append(pred)
                 pred_map[(fid, mid)] = pred
 
-        # 2. Smart Resource Redistribution via SciPy Linear Programming (Min-Cost Flow)
         transfers = self._optimize_redistribution(pred_map)
-
-        # 3. Intelligent Procurement Planning (EOQ + Dynamic ROP net of inbound transfers)
         procurements = self._plan_procurement(pred_map, transfers)
-
-        # 4. Explainable AI Decision Intelligence Briefs
         ai_briefs = self._generate_ai_briefs(predictions, transfers, procurements)
-
-        # 5. Quantified Impact Summary
         impact = self._compute_impact(predictions, transfers, procurements)
 
-        # Sort predictions by urgency (lowest days_to_stockout first)
         predictions.sort(key=lambda p: (p.days_to_stockout, -p.stranded_expiry_units))
+
+        twin_metrics = WorkflowTwinMetrics(
+            current_day=self.current_day,
+            sim_date=_sim_date_str(self.current_day),
+            ai_stockout_events=self.ai_stockout_events,
+            baseline_stockout_events=self.baseline_stockout_events,
+            ai_missed_doses=round(self.ai_missed_doses, 1),
+            baseline_missed_doses=round(self.baseline_missed_doses, 1),
+            ai_expired_units=self.ai_expired_units,
+            baseline_expired_units=self.baseline_expired_units,
+            ai_waste_value=round(self.ai_waste_value, 2),
+            baseline_waste_value=round(self.baseline_waste_value, 2),
+            in_transit_count=sum(1 for s in self.in_transit if s.status == "in_transit"),
+            delivered_count=sum(1 for s in self.in_transit if s.status == "delivered"),
+            pending_po_count=sum(1 for o in self.pending_orders if o.status == "ordered"),
+            received_po_count=sum(1 for o in self.pending_orders if o.status == "received"),
+            timeline=self.timeline,
+        )
 
         return DashboardSnapshot(
             scenario_id=self.scenario_id,
@@ -230,7 +291,11 @@ class SupplyIntelligenceEngine:
             procurements=procurements,
             ai_briefs=ai_briefs,
             impact=impact,
-            audit_log=list(reversed(self.audit_log[-25:])),
+            audit_log=list(reversed(self.audit_log[-30:])),
+            in_transit=list(reversed(self.in_transit)),
+            pending_orders=list(reversed(self.pending_orders)),
+            workflow_metrics=twin_metrics,
+            induction_summary=self.induction_summary,
         )
 
     def _optimize_redistribution(self, pred_map: dict[tuple[str, str], StockoutPrediction]) -> list[TransferProposal]:
@@ -251,24 +316,25 @@ class SupplyIntelligenceEngine:
 
                 min_keep = math.ceil(pred.daily_burn_rate * self.config.donor_min_buffer_days)
                 surplus_cap = max(0, pred.current_stock - min_keep)
-                # Ensure donor keeps enough to not become critical
                 if surplus_cap >= 8 and pred.batches:
-                    # Pick earliest FEFO batch that still has >= 6 days shelf life
                     viable_batches = [b for b in pred.batches if b.expiry_days >= 6 and b.quantity > 0]
                     if viable_batches:
                         donors.append((pred, surplus_cap, viable_batches[0]))
 
-                # Recipient needs enough to reach healthy horizon (safety_buffer + 12 days)
+                # Consider already in-transit units to avoid duplicate recommendations
+                inbound_transit = sum(
+                    s.units for s in self.in_transit
+                    if s.to_facility_id == fid and s.medicine_id == mid and s.status == "in_transit"
+                )
                 target_stock = math.ceil(pred.daily_burn_rate * (self.config.safety_buffer_days + 12))
                 if pred.status in ("critical", "warning") or pred.days_to_stockout < self.config.safety_buffer_days + 5:
-                    need = max(0, target_stock - pred.current_stock)
+                    need = max(0, target_stock - (pred.current_stock + inbound_transit))
                     if need >= 5:
                         recipients.append((pred, need))
 
             if not donors or not recipients:
                 continue
 
-            # Build LP variables x_{i, j} for every (donor_i, recipient_j) pair
             n_d = len(donors)
             n_r = len(recipients)
             num_vars = n_d * n_r
@@ -286,14 +352,11 @@ class SupplyIntelligenceEngine:
                     r_fac = self.facilities[r_pred.facility_id]
                     dist_km = _haversine_km(d_fac, r_fac)
                     transport_per_unit = (dist_km * 0.14) + (1.25 if med.cold_chain_required else 0.45)
-                    # Reward stockout relief and rescuing near-expiry stock
                     urgency_reward = (25.0 if r_pred.status == "critical" else 14.0) + max(0.0, 12.0 - r_pred.days_to_stockout) * 1.5
                     expiry_reward = 16.0 if d_pred.stranded_expiry_units > 0 or d_batch.expiry_days <= 30 else 2.0
-                    # Net cost (negative = high value transfer)
                     c[idx] = transport_per_unit - urgency_reward - expiry_reward
                     bounds.append((0, min(d_cap, r_need)))
 
-            # Inequality constraints A_ub @ x <= b_ub
             a_ub = []
             b_ub = []
             for i, (_, d_cap, _) in enumerate(donors):
@@ -326,7 +389,6 @@ class SupplyIntelligenceEngine:
                     transport_cost = round(qty * ((dist_km * 0.14) + (1.25 if med.cold_chain_required else 0.45)), 2)
 
                     rescued = min(qty, d_pred.stranded_expiry_units) if d_batch.expiry_days <= self.config.expiry_warning_days else 0
-                    # Value saved = avoided expiry waste + prevented emergency shortage penalty
                     value_saved = round(rescued * med.unit_cost + qty * med.unit_cost * 0.45, 2)
 
                     r_days_after = round((r_pred.current_stock + qty) / max(0.1, r_pred.daily_burn_rate), 1)
@@ -399,6 +461,10 @@ class SupplyIntelligenceEngine:
             if t.status != "dismissed":
                 key = (t.to_facility_id, t.medicine_id)
                 inbound_by_key[key] = inbound_by_key.get(key, 0) + t.units
+        for o in self.pending_orders:
+            if o.status == "ordered":
+                key = (o.facility_id, o.medicine_id)
+                inbound_by_key[key] = inbound_by_key.get(key, 0) + o.units
 
         for (fid, mid), pred in pred_map.items():
             med = self.medicines[mid]
@@ -406,16 +472,13 @@ class SupplyIntelligenceEngine:
             effective_stock = pred.current_stock + inbound
             eff_lead = med.lead_time_days + self.config.lead_time_delay_days
 
-            # Dynamic Reorder Point (ROP) = expected lead-time demand + safety stock (z=1.65)
             sigma_daily = max(0.25, pred.daily_burn_rate * 0.18)
             safety_stock = math.ceil(1.65 * sigma_daily * math.sqrt(eff_lead) + pred.daily_burn_rate * 4)
             rop = math.ceil(pred.daily_burn_rate * eff_lead + safety_stock)
 
-            # Classic Economic Order Quantity (EOQ) with ordering setup cost K=$45
             annual_demand = pred.daily_burn_rate * 365.0
             annual_holding = max(0.5, med.holding_cost_per_unit_day * 365.0)
             eoq = max(med.min_order_qty, int(round(math.sqrt((2.0 * annual_demand * 45.0) / annual_holding))))
-            # Round EOQ up to nearest 10
             eoq = int(math.ceil(eoq / 10.0) * 10)
 
             if effective_stock <= rop or pred.status != "healthy":
@@ -426,7 +489,7 @@ class SupplyIntelligenceEngine:
                 status = self.po_decisions.get(poid, "recommended")
 
                 rationale = (
-                    f"Effective inventory ({pred.current_stock} on-hand + {inbound} inbound transfer = {effective_stock} {med.unit}) "
+                    f"Effective inventory ({pred.current_stock} on-hand + {inbound} inbound = {effective_stock} {med.unit}) "
                     f"is below dynamic Reorder Point ({rop} {med.unit}) given {eff_lead}d supplier lead time and {pred.daily_burn_rate}/day burn rate."
                 )
                 recs.append(
@@ -530,7 +593,6 @@ class SupplyIntelligenceEngine:
         active_transfers = [t for t in transfers if t.status != "dismissed"]
         pending_pos = [p for p in procurements if p.status == "recommended"]
 
-        # Calculate how many critical/at-risk pairs are covered by active transfers or approved POs
         covered_pairs = {(t.to_facility_id, t.medicine_id) for t in active_transfers} | {
             (po.facility_id, po.medicine_id) for po in procurements if po.status == "ordered"
         }
@@ -567,14 +629,13 @@ class SupplyIntelligenceEngine:
             raise ValueError(f"Transfer proposal '{transfer_id}' not found")
 
         if decision == "approve" and target.status != "approved":
-            # Execute FEFO stock deduction from donor & credit to recipient
             remaining = target.units
             donor_batches = sorted(
                 [b for b in self.batches if b.facility_id == target.from_facility_id and b.medicine_id == target.medicine_id and b.quantity > 0],
                 key=lambda b: b.expiry_days,
             )
             moved_expiry = target.batch_expiry_days
-            moved_date = donor_batches[0].expiry_date if donor_batches else "30 Dec 2026"
+            moved_date = donor_batches[0].expiry_date if donor_batches else _sim_date_str(self.current_day + target.batch_expiry_days)
             for b in donor_batches:
                 if remaining <= 0:
                     break
@@ -582,7 +643,26 @@ class SupplyIntelligenceEngine:
                 b.quantity -= take
                 remaining -= take
             moved = target.units - remaining
-            if moved > 0:
+            eta_days = 0 if target.transit_hours <= 2.5 else 1
+
+            shipment = InTransitShipment(
+                id=f"SHP-{len(self.in_transit) + 1:03d}",
+                transfer_id=transfer_id,
+                medicine_id=target.medicine_id,
+                medicine_name=target.medicine_name,
+                from_facility_code=target.from_facility_code,
+                to_facility_id=target.to_facility_id,
+                to_facility_code=target.to_facility_code,
+                units=moved,
+                batch_id=target.batch_id,
+                batch_expiry_days=moved_expiry,
+                eta_days=eta_days,
+                days_remaining=eta_days,
+                status="delivered" if eta_days == 0 else "in_transit",
+            )
+            self.in_transit.append(shipment)
+
+            if eta_days == 0 and moved > 0:
                 self.batches.append(
                     InventoryBatch(
                         batch_id=f"{target.batch_id}-TRF",
@@ -594,14 +674,15 @@ class SupplyIntelligenceEngine:
                         lot_number=f"TRF-{target.from_facility_code}",
                     )
                 )
+
             self.transfer_decisions[transfer_id] = "approved"
             self.audit_log.append(
                 AuditLogEntry(
                     id=f"AUD-{len(self.audit_log)+1:03d}",
-                    timestamp=datetime.now().strftime("%H:%M:%S"),
+                    timestamp=f"Day {self.current_day}",
                     action_type="transfer_approved",
-                    title=f"Approved Transfer: {moved} {target.medicine_name.split('(')[0].strip()}",
-                    details=f"{target.from_facility_code} → {target.to_facility_code} (Batch {target.batch_id})",
+                    title=f"Authorized Transfer: {moved} {target.medicine_name.split('(')[0].strip()}",
+                    details=f"{target.from_facility_code} → {target.to_facility_code} ({'Same-day delivered' if eta_days == 0 else f'In transit, ETA {eta_days}d'})",
                     value_impact=target.value_saved,
                 )
             )
@@ -610,9 +691,9 @@ class SupplyIntelligenceEngine:
             self.audit_log.append(
                 AuditLogEntry(
                     id=f"AUD-{len(self.audit_log)+1:03d}",
-                    timestamp=datetime.now().strftime("%H:%M:%S"),
+                    timestamp=f"Day {self.current_day}",
                     action_type="transfer_dismissed",
-                    title=f"Dismissed Transfer {transfer_id}",
+                    title=f"Deferred Transfer {transfer_id}",
                     details=f"{target.from_facility_code} → {target.to_facility_code}",
                 )
             )
@@ -625,10 +706,26 @@ class SupplyIntelligenceEngine:
             raise ValueError(f"Procurement order '{po_id}' not found")
         if decision == "approve":
             self.po_decisions[po_id] = "ordered"
+            fac = self.facilities[target.facility_id]
+            self.pending_orders.append(
+                PendingPurchaseOrder(
+                    id=f"ORD-{len(self.pending_orders) + 1:03d}",
+                    po_id=po_id,
+                    medicine_id=target.medicine_id,
+                    medicine_name=target.medicine_name,
+                    facility_id=target.facility_id,
+                    facility_code=fac.code,
+                    units=target.recommended_order_units,
+                    eta_days=target.lead_time_days,
+                    days_remaining=target.lead_time_days,
+                    estimated_cost=target.estimated_cost,
+                    status="ordered",
+                )
+            )
             self.audit_log.append(
                 AuditLogEntry(
                     id=f"AUD-{len(self.audit_log)+1:03d}",
-                    timestamp=datetime.now().strftime("%H:%M:%S"),
+                    timestamp=f"Day {self.current_day}",
                     action_type="po_placed",
                     title=f"Placed PO: {target.recommended_order_units} units {target.medicine_name.split('(')[0].strip()}",
                     details=f"Supplier dispatch to {target.facility_name} (ETA {target.lead_time_days}d)",
@@ -643,7 +740,7 @@ class SupplyIntelligenceEngine:
         if facility_id not in self.facilities or medicine_id not in self.medicines:
             raise ValueError("Invalid facility_id or medicine_id")
         if delta_units >= 0:
-            exp_date = (datetime(2026, 12, 7) + timedelta(days=expiry_days)).strftime("%d %b %Y")
+            exp_date = _sim_date_str(self.current_day + expiry_days)
             self.batches.append(
                 InventoryBatch(
                     batch_id=f"ADJ-{len(self.batches)+1:03d}",
@@ -655,28 +752,331 @@ class SupplyIntelligenceEngine:
                     lot_number="MANUAL-ADJ",
                 )
             )
+            self.baseline_batches.append(
+                InventoryBatch(
+                    batch_id=f"ADJ-B-{len(self.baseline_batches)+1:03d}",
+                    facility_id=facility_id,
+                    medicine_id=medicine_id,
+                    quantity=delta_units,
+                    expiry_days=expiry_days,
+                    expiry_date=exp_date,
+                    lot_number="MANUAL-ADJ",
+                )
+            )
         else:
             to_remove = abs(delta_units)
-            fac_batches = sorted(
-                [b for b in self.batches if b.facility_id == facility_id and b.medicine_id == medicine_id and b.quantity > 0],
-                key=lambda b: b.expiry_days,
-            )
-            for b in fac_batches:
-                if to_remove <= 0:
-                    break
-                take = min(b.quantity, to_remove)
-                b.quantity -= take
-                to_remove -= take
+            for batch_pool in (self.batches, self.baseline_batches):
+                rem = to_remove
+                fac_batches = sorted(
+                    [b for b in batch_pool if b.facility_id == facility_id and b.medicine_id == medicine_id and b.quantity > 0],
+                    key=lambda b: b.expiry_days,
+                )
+                for b in fac_batches:
+                    if rem <= 0:
+                        break
+                    take = min(b.quantity, rem)
+                    b.quantity -= take
+                    rem -= take
 
         med_name = self.medicines[medicine_id].name.split("(")[0].strip()
         fac_code = self.facilities[facility_id].code
         self.audit_log.append(
             AuditLogEntry(
                 id=f"AUD-{len(self.audit_log)+1:03d}",
-                timestamp=datetime.now().strftime("%H:%M:%S"),
+                timestamp=f"Day {self.current_day}",
                 action_type="stock_adjusted",
                 title=f"Inventory {'+' if delta_units >= 0 else ''}{delta_units} {med_name} @ {fac_code}",
                 details=reason,
             )
         )
         return self.analyze()
+
+    def _consume_one_day(self, batch_pool: list[InventoryBatch], is_baseline: bool) -> tuple[int, float, int, float]:
+        """Simulate 1 day of FEFO consumption + expiry across all (facility, medicine) pairs."""
+        stockout_events = 0
+        missed_doses = 0.0
+        expired_units = 0
+        waste_value = 0.0
+
+        # 1. Age all batches by 1 day and remove expired stock
+        for b in batch_pool:
+            if b.quantity <= 0:
+                continue
+            b.expiry_days -= 1
+            if b.expiry_days <= 0:
+                med = self.medicines.get(b.medicine_id)
+                cost = med.unit_cost if med else 20.0
+                expired_units += b.quantity
+                waste_value += b.quantity * cost
+                if not is_baseline:
+                    self.audit_log.append(
+                        AuditLogEntry(
+                            id=f"AUD-{len(self.audit_log)+1:03d}",
+                            timestamp=f"Day {self.current_day}",
+                            action_type="expiry_waste",
+                            title=f"Lot Expired: {b.batch_id} ({b.quantity}u)",
+                            details=f"{self.facilities[b.facility_id].code} • {med.name if med else b.medicine_id}",
+                            value_impact=round(b.quantity * cost, 2),
+                        )
+                    )
+                b.quantity = 0
+
+        # 2. FEFO daily consumption per facility & medicine
+        for fid, fac in self.facilities.items():
+            for mid, med in self.medicines.items():
+                if (fid, mid) not in self.consumption:
+                    continue
+                burn, _, _ = self._effective_burn(fid, mid)
+                need = max(1, int(round(burn)))
+                fac_batches = sorted(
+                    [b for b in batch_pool if b.facility_id == fid and b.medicine_id == mid and b.quantity > 0],
+                    key=lambda b: b.expiry_days,
+                )
+                rem = need
+                for b in fac_batches:
+                    if rem <= 0:
+                        break
+                    take = min(b.quantity, rem)
+                    b.quantity -= take
+                    rem -= take
+                if rem > 0:
+                    stockout_events += 1
+                    missed_doses += rem
+                    if not is_baseline:
+                        self.audit_log.append(
+                            AuditLogEntry(
+                                id=f"AUD-{len(self.audit_log)+1:03d}",
+                                timestamp=f"Day {self.current_day}",
+                                action_type="stockout_event",
+                                title=f"Stockout @ {fac.code}: {med.name.split('(')[0].strip()}",
+                                details=f"{rem} {med.unit} unmet clinical demand",
+                            )
+                        )
+
+        return stockout_events, missed_doses, expired_units, waste_value
+
+    def advance_days(self, days: int = 1) -> DashboardSnapshot:
+        """Step the simulation forward by `days`, processing deliveries, POs, FEFO burn, and Digital Twin comparison."""
+        for _ in range(days):
+            self.current_day += 1
+
+            # 1. Deliver in-transit transfers arriving today
+            for shp in self.in_transit:
+                if shp.status == "in_transit":
+                    shp.days_remaining = max(0, shp.days_remaining - 1)
+                    if shp.days_remaining == 0:
+                        shp.status = "delivered"
+                        self.batches.append(
+                            InventoryBatch(
+                                batch_id=f"{shp.batch_id}-DEL",
+                                facility_id=shp.to_facility_id,
+                                medicine_id=shp.medicine_id,
+                                quantity=shp.units,
+                                expiry_days=max(2, shp.batch_expiry_days - self.current_day),
+                                expiry_date=_sim_date_str(max(2, shp.batch_expiry_days)),
+                                lot_number=f"TRF-{shp.from_facility_code}",
+                            )
+                        )
+                        self.audit_log.append(
+                            AuditLogEntry(
+                                id=f"AUD-{len(self.audit_log)+1:03d}",
+                                timestamp=f"Day {self.current_day}",
+                                action_type="transfer_delivered",
+                                title=f"Transfer Delivered: {shp.units}u {shp.medicine_name.split('(')[0].strip()}",
+                                details=f"{shp.from_facility_code} → {shp.to_facility_code}",
+                            )
+                        )
+
+            # 2. Receive POs arriving today
+            for ord_item in self.pending_orders:
+                if ord_item.status == "ordered":
+                    ord_item.days_remaining = max(0, ord_item.days_remaining - 1)
+                    if ord_item.days_remaining == 0:
+                        ord_item.status = "received"
+                        self.batches.append(
+                            InventoryBatch(
+                                batch_id=f"PO-{ord_item.id}",
+                                facility_id=ord_item.facility_id,
+                                medicine_id=ord_item.medicine_id,
+                                quantity=ord_item.units,
+                                expiry_days=180,
+                                expiry_date=_sim_date_str(self.current_day + 180),
+                                lot_number=ord_item.po_id,
+                            )
+                        )
+                        self.audit_log.append(
+                            AuditLogEntry(
+                                id=f"AUD-{len(self.audit_log)+1:03d}",
+                                timestamp=f"Day {self.current_day}",
+                                action_type="po_received",
+                                title=f"Supplier Order Received: {ord_item.units}u {ord_item.medicine_name.split('(')[0].strip()}",
+                                details=f"Stocked at {ord_item.facility_code} ({ord_item.po_id})",
+                                value_impact=ord_item.estimated_cost,
+                            )
+                        )
+
+            # 3. Simulate 1 day of FEFO consumption + expiry for BOTH AI-Managed and Unmitigated Baseline Twin
+            ai_stk, ai_miss, ai_exp, ai_wval = self._consume_one_day(self.batches, is_baseline=False)
+            base_stk, base_miss, base_exp, base_wval = self._consume_one_day(self.baseline_batches, is_baseline=True)
+
+            self.ai_stockout_events += ai_stk
+            self.ai_missed_doses += ai_miss
+            self.ai_expired_units += ai_exp
+            self.ai_waste_value += ai_wval
+
+            self.baseline_stockout_events += base_stk
+            self.baseline_missed_doses += base_miss
+            self.baseline_expired_units += base_exp
+            self.baseline_waste_value += base_wval
+
+            self.timeline.append(
+                DailyTimelinePoint(
+                    day=self.current_day,
+                    label=f"Day {self.current_day}",
+                    ai_total_stock=sum(b.quantity for b in self.batches),
+                    baseline_total_stock=sum(b.quantity for b in self.baseline_batches),
+                    ai_stockouts=self.ai_stockout_events,
+                    baseline_stockouts=self.baseline_stockout_events,
+                    ai_expired_units=self.ai_expired_units,
+                    baseline_expired_units=self.baseline_expired_units,
+                )
+            )
+
+        return self.analyze()
+
+
+def _parse_csv_rows(csv_text: str) -> list[InduceRow]:
+    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    parsed: list[InduceRow] = []
+    for raw in reader:
+        norm = {str(k).strip().lower().replace(" ", "_"): (v.strip() if v else "") for k, v in raw.items() if k}
+        fac_code = norm.get("facility_code") or norm.get("facility") or norm.get("hospital")
+        med_name = norm.get("medicine_name") or norm.get("medicine") or norm.get("drug")
+        if not fac_code or not med_name:
+            continue
+        stock = int(float(norm.get("current_stock") or norm.get("stock") or norm.get("quantity") or 0))
+        burn = float(norm.get("daily_consumption") or norm.get("daily_burn") or norm.get("demand") or 1.5)
+        exp_days = int(float(norm.get("expiry_days") or norm.get("days_to_expiry") or 60))
+        lead = int(float(norm.get("lead_time_days") or norm.get("lead_time") or 4))
+        cost = float(norm.get("unit_cost") or norm.get("cost") or 22.0)
+        cold_str = (norm.get("cold_chain_required") or norm.get("cold_chain") or "false").lower()
+        cold = cold_str in ("true", "1", "yes", "cold", "2-8c")
+        parsed.append(
+            InduceRow(
+                facility_code=fac_code.upper(),
+                facility_name=norm.get("facility_name") or f"{fac_code.upper()} Clinical Center",
+                medicine_name=med_name,
+                current_stock=max(0, stock),
+                daily_consumption=max(0.2, burn),
+                expiry_days=max(1, exp_days),
+                lead_time_days=max(1, lead),
+                unit_cost=max(1.0, cost),
+                cold_chain_required=cold,
+            )
+        )
+    return parsed
+
+
+def build_engine_from_induced_data(req: InduceDataRequest) -> SupplyIntelligenceEngine:
+    """Ingest real-world CSV or JSON telemetry rows and build a live optimization engine."""
+    rows = list(req.rows or [])
+    if req.csv_text and req.csv_text.strip():
+        rows.extend(_parse_csv_rows(req.csv_text))
+    if not rows:
+        raise ValueError("No valid rows found. Include columns: facility_code, medicine_name, current_stock, daily_consumption, expiry_days")
+
+    fac_codes = list(dict.fromkeys(r.facility_code.upper() for r in rows))
+    med_names = list(dict.fromkeys(r.medicine_name for r in rows))
+
+    facilities: list[Facility] = []
+    n_f = max(1, len(fac_codes))
+    for i, code in enumerate(fac_codes):
+        angle = (2 * math.pi * i) / n_f - math.pi / 2
+        row_match = next(r for r in rows if r.facility_code.upper() == code)
+        fid = f"ind-{code.lower().replace(' ', '-')}"
+        facilities.append(
+            Facility(
+                id=fid,
+                name=row_match.facility_name or f"{code} Medical Center",
+                code=code,
+                facility_type="Induced Facility",
+                region="Ingested Network",
+                lat=round(40.70 + 0.08 * math.sin(angle), 4),
+                lng=round(-73.95 + 0.10 * math.cos(angle), 4),
+                map_x=round(50 + 32 * math.cos(angle), 1),
+                map_y=round(50 + 30 * math.sin(angle), 1),
+                cold_chain_capable=True,
+                capacity_units=5000,
+            )
+        )
+
+    fac_id_by_code = {f.code: f.id for f in facilities}
+
+    medicines: list[Medicine] = []
+    med_id_by_name: dict[str, str] = {}
+    for idx, mname in enumerate(med_names):
+        mid = f"ind-med-{idx + 1}"
+        med_id_by_name[mname] = mid
+        sample = next(r for r in rows if r.medicine_name == mname)
+        medicines.append(
+            Medicine(
+                id=mid,
+                name=mname,
+                generic_name=mname.split("(")[0].strip(),
+                atc_code=f"IND-{idx + 1:03d}",
+                category="Cold Chain" if sample.cold_chain_required else "Essential Supply",
+                unit="units",
+                unit_cost=sample.unit_cost,
+                cold_chain_required=sample.cold_chain_required,
+                criticality="vital",
+                lead_time_days=sample.lead_time_days,
+                min_order_qty=30,
+                holding_cost_per_unit_day=round(max(0.04, sample.unit_cost * 0.004), 3),
+            )
+        )
+
+    batches: list[InventoryBatch] = []
+    burn_by_pair: dict[tuple[str, str], float] = {}
+    for idx, r in enumerate(rows):
+        fid = fac_id_by_code[r.facility_code.upper()]
+        mid = med_id_by_name[r.medicine_name]
+        batches.append(
+            InventoryBatch(
+                batch_id=f"IND-{idx + 1:03d}",
+                facility_id=fid,
+                medicine_id=mid,
+                quantity=r.current_stock,
+                expiry_days=r.expiry_days,
+                expiry_date=_sim_date_str(r.expiry_days),
+                lot_number=f"CSV-{r.facility_code.upper()}-{idx + 1}",
+            )
+        )
+        burn_by_pair[(fid, mid)] = r.daily_consumption
+
+    consumption: list[ConsumptionProfile] = []
+    for (fid, mid), burn in burn_by_pair.items():
+        history = [
+            max(0.2, round(burn * (1.0 + 0.08 * math.sin(d * 2 * math.pi / 7.0)), 2))
+            for d in range(30)
+        ]
+        consumption.append(
+            ConsumptionProfile(
+                facility_id=fid,
+                medicine_id=mid,
+                base_daily_demand=burn,
+                daily_history=history,
+            )
+        )
+
+    summary = f"Ingested {len(rows)} telemetry records across {len(facilities)} facilities and {len(medicines)} medicines."
+    cfg = SimulationConfig(scenario_id="induced")
+    return SupplyIntelligenceEngine(
+        "induced",
+        f"{req.dataset_name} ({len(facilities)} Facilities • {len(medicines)} Medicines)",
+        facilities,
+        medicines,
+        batches,
+        consumption,
+        cfg,
+        induction_summary=summary,
+    )

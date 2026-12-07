@@ -1,5 +1,13 @@
-export type ScenarioId = "challenge" | "regional";
-export type NavTab = "dashboard" | "inventory" | "predictions" | "redistribution" | "procurement" | "reports" | "settings";
+export type ScenarioId = "challenge" | "regional" | "induced";
+export type NavTab =
+  | "dashboard"
+  | "workflow"
+  | "inventory"
+  | "predictions"
+  | "redistribution"
+  | "procurement"
+  | "reports"
+  | "settings";
 
 export interface Facility {
   id: string;
@@ -62,10 +70,11 @@ export interface ForecastPoint {
   day: number;
   label: string;
   projected_stock: number;
-  lower_bound: number;
-  upper_bound: number;
+  lower_bound: floatOrNum;
+  upper_bound: floatOrNum;
   safety_threshold: number;
 }
+type floatOrNum = number;
 
 export interface StockoutPrediction {
   facility_id: string;
@@ -129,7 +138,7 @@ export interface ProcurementRecommendation {
   facility_name: string;
   current_stock: number;
   inbound_transfer_units: number;
-  daily_demand: number;
+  daily_demand: floatOrNum;
   reorder_point: number;
   eoq_units: number;
   recommended_order_units: number;
@@ -156,10 +165,80 @@ export interface AiDecisionBrief {
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
-  action_type: "transfer_approved" | "transfer_dismissed" | "po_placed" | "stock_adjusted" | "simulation_updated";
+  action_type:
+    | "transfer_approved"
+    | "transfer_delivered"
+    | "transfer_dismissed"
+    | "po_placed"
+    | "po_received"
+    | "stock_adjusted"
+    | "simulation_updated"
+    | "day_advanced"
+    | "stockout_event"
+    | "expiry_waste"
+    | "data_induced";
   title: string;
   details: string;
   value_impact: number;
+}
+
+export interface InTransitShipment {
+  id: string;
+  transfer_id: string;
+  medicine_id: string;
+  medicine_name: string;
+  from_facility_code: string;
+  to_facility_id: string;
+  to_facility_code: string;
+  units: number;
+  batch_id: string;
+  batch_expiry_days: number;
+  eta_days: number;
+  days_remaining: number;
+  status: "in_transit" | "delivered";
+}
+
+export interface PendingPurchaseOrder {
+  id: string;
+  po_id: string;
+  medicine_id: string;
+  medicine_name: string;
+  facility_id: string;
+  facility_code: string;
+  units: number;
+  eta_days: number;
+  days_remaining: number;
+  estimated_cost: number;
+  status: "ordered" | "received";
+}
+
+export interface DailyTimelinePoint {
+  day: number;
+  label: string;
+  ai_total_stock: number;
+  baseline_total_stock: number;
+  ai_stockouts: number;
+  baseline_stockouts: number;
+  ai_expired_units: number;
+  baseline_expired_units: number;
+}
+
+export interface WorkflowTwinMetrics {
+  current_day: number;
+  sim_date: string;
+  ai_stockout_events: number;
+  baseline_stockout_events: number;
+  ai_missed_doses: number;
+  baseline_missed_doses: number;
+  ai_expired_units: number;
+  baseline_expired_units: number;
+  ai_waste_value: number;
+  baseline_waste_value: number;
+  in_transit_count: number;
+  delivered_count: number;
+  pending_po_count: number;
+  received_po_count: number;
+  timeline: DailyTimelinePoint[];
 }
 
 export interface ImpactSummary {
@@ -190,6 +269,22 @@ export interface DashboardSnapshot {
   ai_briefs: AiDecisionBrief[];
   impact: ImpactSummary;
   audit_log: AuditLogEntry[];
+  in_transit: InTransitShipment[];
+  pending_orders: PendingPurchaseOrder[];
+  workflow_metrics: WorkflowTwinMetrics;
+  induction_summary?: string | null;
+}
+
+export interface InduceRowInput {
+  facility_code: string;
+  facility_name?: string;
+  medicine_name: string;
+  current_stock: number;
+  daily_consumption: number;
+  expiry_days: number;
+  lead_time_days: number;
+  unit_cost: number;
+  cold_chain_required: boolean;
 }
 
 export interface FdaShortageItem {

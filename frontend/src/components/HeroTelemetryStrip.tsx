@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Database, FastForward } from "@phosphor-icons/react";
 import type { ImpactSummary, ScenarioId } from "../types/supply";
 import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
 import { SegmentedControl, SegmentedControlItem } from "./ui/boardui/SegmentedControl";
@@ -8,17 +8,25 @@ import DecryptedText from "./ui/reactbits/DecryptedText";
 
 interface HeroTelemetryStripProps {
   scenarioId: ScenarioId;
+  currentDay: number;
+  simDate: string;
   impact: ImpactSummary;
   computing: boolean;
   onSwitchScenario: (id: ScenarioId) => void;
+  onAdvanceOneDay: () => void;
+  onOpenWorkflow: () => void;
   onReset: () => void;
 }
 
 export function HeroTelemetryStrip({
   scenarioId,
+  currentDay,
+  simDate,
   impact,
   computing,
   onSwitchScenario,
+  onAdvanceOneDay,
+  onOpenWorkflow,
   onReset,
 }: HeroTelemetryStripProps) {
   return (
@@ -26,18 +34,23 @@ export function HeroTelemetryStrip({
       aria-label="Clinical Supply Telemetry Header"
       className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-end pt-2"
     >
-      {/* Left-Aligned Asymmetric Editorial Identity (Anti-Center Bias) */}
       <div className="xl:col-span-6 space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <ThinkingLoader
             phases={["Holt-Winters Demand", "FEFO Lot Depletion", "SciPy HiGHS LP"]}
             done={!computing}
-            doneLabel="Intelligence Ready • FEFO + LP"
+            doneLabel={`Day ${currentDay} • ${simDate}`}
             size="sm"
           />
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#141720] px-2.5 py-1 text-[11px] font-mono text-zinc-400">
             <DecryptedText
-              text={scenarioId === "challenge" ? "NET-3X3 // FAC-A·B·C" : "NET-6X8 // WHO-EML"}
+              text={
+                scenarioId === "challenge"
+                  ? "NET-3X3 // FAC-A·B·C"
+                  : scenarioId === "regional"
+                  ? "NET-6X8 // WHO-EML"
+                  : "NET-LIVE // INDUCED-CSV"
+              }
               animateOn="view"
               speed={35}
             />
@@ -53,10 +66,10 @@ export function HeroTelemetryStrip({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <SegmentedControl
             aria-label="Supply network scenario"
-            selectedKeys={[scenarioId]}
+            selectedKeys={[scenarioId === "induced" ? "challenge" : scenarioId]}
             onSelectionChange={(keys) => {
               const first = Array.from(keys)[0] as ScenarioId | undefined;
               if (first) onSwitchScenario(first);
@@ -68,18 +81,36 @@ export function HeroTelemetryStrip({
 
           <button
             type="button"
+            onClick={onAdvanceOneDay}
+            title="Step simulation forward +1 day"
+            className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-400/10 hover:bg-teal-400/20 px-3 text-xs font-medium text-teal-200 tactile-btn cursor-pointer"
+          >
+            <FastForward size={14} weight="light" />
+            <span>Step +1d</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenWorkflow}
+            title="Open live workflow & induce real CSV data"
+            className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#11131a] hover:border-white/[0.16] px-3 text-xs font-medium text-zinc-200 tactile-btn cursor-pointer"
+          >
+            <Database size={14} weight="light" className="text-teal-300" />
+            <span>Induce Data</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onReset}
-            title="Reset simulation to baseline"
+            title="Reset simulation to Day 0 baseline"
             aria-label="Reset simulation"
             className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#11131a] px-3 text-xs font-medium text-zinc-300 hover:text-white hover:border-white/[0.16] tactile-btn cursor-pointer"
           >
             <ArrowCounterClockwise size={14} weight="light" />
-            <span>Reset</span>
           </button>
         </div>
       </div>
 
-      {/* Right Hairline-Divided Telemetry Strip (Anti-4-Equal-Card Slop) */}
       <div className="xl:col-span-6 bezel-outer">
         <div className="bezel-core grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
           <div className="p-4 flex flex-col justify-between">

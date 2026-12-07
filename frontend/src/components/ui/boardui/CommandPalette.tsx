@@ -43,6 +43,7 @@ export function CommandPalette({
     const q = query.trim().toLowerCase();
     const navs: Array<{ id: NavTab; label: string; kind: string }> = [
       { id: "dashboard", label: "Overview Command Center", kind: "View" },
+      { id: "workflow", label: "Live Workflow & Data Induction", kind: "View" },
       { id: "inventory", label: "FEFO Cross-Facility Inventory", kind: "View" },
       { id: "predictions", label: "Predictive Stockout Forecasts", kind: "View" },
       { id: "redistribution", label: "LP Transfer Optimizer", kind: "View" },

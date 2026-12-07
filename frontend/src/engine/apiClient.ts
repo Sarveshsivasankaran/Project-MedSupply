@@ -1,5 +1,5 @@
-import { LocalSupplyEngine } from "./localEngine";
-import type { DashboardSnapshot, FdaShortageItem, ScenarioId, SimulationConfig } from "../types/supply";
+import { LocalSupplyEngine, parseCsvToRows } from "./localEngine";
+import type { DashboardSnapshot, FdaShortageItem, InduceRowInput, ScenarioId, SimulationConfig } from "../types/supply";
 
 let localEngine = new LocalSupplyEngine("challenge");
 
@@ -25,7 +25,7 @@ export async function fetchSnapshot(scenario?: ScenarioId): Promise<EngineResult
   const qs = scenario ? `?scenario=${scenario}` : "";
   const live = await tryFetch<DashboardSnapshot>(`/api/snapshot${qs}`);
   if (live) return { snapshot: live, mode: "fastapi" };
-  if (scenario && scenario !== localEngine.scenarioId) {
+  if (scenario && scenario !== localEngine.scenarioId && scenario !== "induced") {
     localEngine = new LocalSupplyEngine(scenario);
   }
   return { snapshot: localEngine.analyze(), mode: "local" };
@@ -38,7 +38,7 @@ export async function updateSimulation(config: SimulationConfig): Promise<Engine
     body: JSON.stringify(config),
   });
   if (live) return { snapshot: live, mode: "fastapi" };
-  if (config.scenario_id !== localEngine.scenarioId) {
+  if (config.scenario_id !== localEngine.scenarioId && config.scenario_id !== "induced") {
     localEngine = new LocalSupplyEngine(config.scenario_id);
   }
   localEngine.config = { ...config };
@@ -48,7 +48,40 @@ export async function updateSimulation(config: SimulationConfig): Promise<Engine
 export async function resetScenario(scenario: ScenarioId): Promise<EngineResult> {
   const live = await tryFetch<DashboardSnapshot>(`/api/reset?scenario=${scenario}`, { method: "POST" });
   if (live) return { snapshot: live, mode: "fastapi" };
-  localEngine = new LocalSupplyEngine(scenario);
+  localEngine = new LocalSupplyEngine(scenario === "induced" ? "challenge" : scenario);
+  return { snapshot: localEngine.analyze(), mode: "local" };
+}
+
+export async function advanceSimulationDays(days = 1): Promise<EngineResult> {
+  const live = await tryFetch<DashboardSnapshot>("/api/advance-day", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ days }),
+  });
+  if (live) return { snapshot: live, mode: "fastapi" };
+  return { snapshot: localEngine.advanceDays(days), mode: "local" };
+}
+
+export async function induceRealData(payload: {
+  dataset_name: string;
+  csv_text?: string;
+  rows?: InduceRowInput[];
+}): Promise<EngineResult> {
+  const live = await tryFetch<DashboardSnapshot>(
+    "/api/induce",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    4000
+  );
+  if (live) return { snapshot: live, mode: "fastapi" };
+  const rows = [...(payload.rows ?? []), ...(payload.csv_text ? parseCsvToRows(payload.csv_text) : [])];
+  if (rows.length === 0) {
+    throw new Error("No valid rows found in CSV/JSON input.");
+  }
+  localEngine = LocalSupplyEngine.fromInduced(payload.dataset_name, rows);
   return { snapshot: localEngine.analyze(), mode: "local" };
 }
 

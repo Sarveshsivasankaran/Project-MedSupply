@@ -53,7 +53,7 @@ class ConsumptionProfile(BaseModel):
 
 
 class SimulationConfig(BaseModel):
-    scenario_id: Literal["challenge", "regional"] = "challenge"
+    scenario_id: Literal["challenge", "regional", "induced"] = "challenge"
     surge_facility_id: Optional[str] = None
     surge_pct: float = Field(0.0, ge=0.0, le=200.0)
     lead_time_delay_days: int = Field(0, ge=0, le=14)
@@ -161,10 +161,81 @@ class AiDecisionBrief(BaseModel):
 class AuditLogEntry(BaseModel):
     id: str
     timestamp: str
-    action_type: Literal["transfer_approved", "transfer_dismissed", "po_placed", "stock_adjusted", "simulation_updated"]
+    action_type: Literal[
+        "transfer_approved",
+        "transfer_delivered",
+        "transfer_dismissed",
+        "po_placed",
+        "po_received",
+        "stock_adjusted",
+        "simulation_updated",
+        "day_advanced",
+        "stockout_event",
+        "expiry_waste",
+        "data_induced",
+    ]
     title: str
     details: str
     value_impact: float = 0.0
+
+
+class InTransitShipment(BaseModel):
+    id: str
+    transfer_id: str
+    medicine_id: str
+    medicine_name: str
+    from_facility_code: str
+    to_facility_id: str
+    to_facility_code: str
+    units: int
+    batch_id: str
+    batch_expiry_days: int
+    eta_days: int
+    days_remaining: int
+    status: Literal["in_transit", "delivered"]
+
+
+class PendingPurchaseOrder(BaseModel):
+    id: str
+    po_id: str
+    medicine_id: str
+    medicine_name: str
+    facility_id: str
+    facility_code: str
+    units: int
+    eta_days: int
+    days_remaining: int
+    estimated_cost: float
+    status: Literal["ordered", "received"]
+
+
+class DailyTimelinePoint(BaseModel):
+    day: int
+    label: str
+    ai_total_stock: int
+    baseline_total_stock: int
+    ai_stockouts: int
+    baseline_stockouts: int
+    ai_expired_units: int
+    baseline_expired_units: int
+
+
+class WorkflowTwinMetrics(BaseModel):
+    current_day: int
+    sim_date: str
+    ai_stockout_events: int
+    baseline_stockout_events: int
+    ai_missed_doses: float
+    baseline_missed_doses: float
+    ai_expired_units: int
+    baseline_expired_units: int
+    ai_waste_value: float
+    baseline_waste_value: float
+    in_transit_count: int
+    delivered_count: int
+    pending_po_count: int
+    received_po_count: int
+    timeline: list[DailyTimelinePoint]
 
 
 class ImpactSummary(BaseModel):
@@ -195,6 +266,10 @@ class DashboardSnapshot(BaseModel):
     ai_briefs: list[AiDecisionBrief]
     impact: ImpactSummary
     audit_log: list[AuditLogEntry]
+    in_transit: list[InTransitShipment]
+    pending_orders: list[PendingPurchaseOrder]
+    workflow_metrics: WorkflowTwinMetrics
+    induction_summary: Optional[str] = None
 
 
 class StockAdjustRequest(BaseModel):
@@ -207,3 +282,25 @@ class StockAdjustRequest(BaseModel):
 
 class ActionDecisionRequest(BaseModel):
     decision: Literal["approve", "dismiss"]
+
+
+class AdvanceDayRequest(BaseModel):
+    days: int = Field(1, ge=1, le=30)
+
+
+class InduceRow(BaseModel):
+    facility_code: str
+    facility_name: Optional[str] = None
+    medicine_name: str
+    current_stock: int = Field(..., ge=0)
+    daily_consumption: float = Field(..., gt=0.0)
+    expiry_days: int = Field(60, ge=1, le=1095)
+    lead_time_days: int = Field(4, ge=1, le=30)
+    unit_cost: float = Field(20.0, gt=0.0)
+    cold_chain_required: bool = False
+
+
+class InduceDataRequest(BaseModel):
+    dataset_name: str = "Induced Real-World Hospital Telemetry"
+    csv_text: Optional[str] = None
+    rows: Optional[list[InduceRow]] = None
