@@ -37,13 +37,13 @@ export function useModalA11y<T extends HTMLElement>(isOpen: boolean, onClose: ()
       window.removeEventListener("keydown", onKeyDown);
       const restoreTarget = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (restoreTarget) {
-        window.requestAnimationFrame(() => {
-          if (document.body.contains(restoreTarget)) {
-            restoreTarget.focus();
-          }
-        });
-      }
+      window.requestAnimationFrame(() => {
+        if (restoreTarget && document.body.contains(restoreTarget)) {
+          restoreTarget.focus();
+        } else {
+          document.getElementById("main-content")?.focus();
+        }
+      });
     };
   }, [isOpen]);
 

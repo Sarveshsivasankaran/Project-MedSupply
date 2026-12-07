@@ -18,6 +18,8 @@ export type Decision = {
   primary: string;
   /** Other answer, shown as the light button */
   secondary: string;
+  /** When true, clicking secondary previews details without resolving/hiding the row */
+  secondaryKeepsOpen?: boolean;
   /** Starts folded to one muted line – click to open */
   collapsed?: boolean;
 };
@@ -42,6 +44,10 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
   const count = new Intl.NumberFormat("en").format(open);
 
   const decide = (d: Decision, answer: "primary" | "secondary") => {
+    if (answer === "secondary" && d.secondaryKeepsOpen) {
+      onDecide?.(d, answer);
+      return;
+    }
     patch(d.id, { answered: answer === "primary" ? d.primary : d.secondary });
     onDecide?.(d, answer);
     // Show the confirmation for a moment, then fold the row away and open the next folded one

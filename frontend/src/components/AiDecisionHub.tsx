@@ -55,6 +55,7 @@ export function AiDecisionHub({
         detail: `${t.recipient_days_before}d → ${t.recipient_days_after}d coverage • $${t.value_saved.toLocaleString()} saved${t.expiry_units_rescued > 0 ? ` • Rescues ${t.expiry_units_rescued} expiring units` : ""}`,
         primary: "Authorize Transfer",
         secondary: "Inspect",
+        secondaryKeepsOpen: true,
         collapsed: idx > 0,
       });
     });
