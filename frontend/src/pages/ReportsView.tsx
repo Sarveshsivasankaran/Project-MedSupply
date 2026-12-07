@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { Brain, ClockCounterClockwise, DownloadSimple, Globe } from "@phosphor-icons/react";
+import { Brain, ClockCounterClockwise, DownloadSimple, Globe, Sparkle } from "@phosphor-icons/react";
 import { fetchFdaShortages } from "../engine/apiClient";
 import type { DashboardSnapshot, FdaShortageItem } from "../types/supply";
 import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 
 interface ReportsViewProps {
   snapshot: DashboardSnapshot;
+  onOpenCopilot?: () => void;
 }
 
-export function ReportsView({ snapshot }: ReportsViewProps) {
+export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
   const [fdaFeed, setFdaFeed] = useState<{ source: string; items: FdaShortageItem[] }>({
     source: "offline-reference",
     items: [
@@ -48,11 +49,20 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
               Explainable root-cause reasoning, openFDA shortage context, and immutable execution ledger.
             </p>
           </div>
-          <LiquidButton variant="ghost" onClick={exportJsonReport}>
-            <span className="inline-flex items-center gap-1.5">
-              <DownloadSimple size={14} weight="light" /> Export Intelligence JSON
-            </span>
-          </LiquidButton>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenCopilot && (
+              <LiquidButton variant="primary" onClick={onOpenCopilot}>
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkle size={14} weight="light" /> Ask Shadow-Qwen Copilot
+                </span>
+              </LiquidButton>
+            )}
+            <LiquidButton variant="ghost" onClick={exportJsonReport}>
+              <span className="inline-flex items-center gap-1.5">
+                <DownloadSimple size={14} weight="light" /> Export Intelligence JSON
+              </span>
+            </LiquidButton>
+          </div>
         </div>
       </div>
 

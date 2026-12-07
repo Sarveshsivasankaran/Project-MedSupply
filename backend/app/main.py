@@ -8,13 +8,26 @@ import urllib.request
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai_copilot import (
+    answer_supply_copilot,
+    explain_transfer_with_ai,
+    get_shadow_config,
+    is_shadow_configured,
+    parse_unstructured_telemetry,
+)
 from app.data_seed import get_challenge_dataset, get_regional_dataset
 from app.engine import SupplyIntelligenceEngine, build_engine_from_induced_data
 from app.models import (
     ActionDecisionRequest,
     AdvanceDayRequest,
+    AiCopilotRequest,
+    AiCopilotResponse,
+    AiTransferBriefResponse,
+    AiUnstructuredParseRequest,
+    AiUnstructuredParseResponse,
     DashboardSnapshot,
     InduceDataRequest,
+    InduceRow,
     SimulationConfig,
     StockAdjustRequest,
 )
@@ -49,8 +62,15 @@ _ENGINE: SupplyIntelligenceEngine = _create_engine("challenge")
 
 
 @app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "engine": "scipy-highs-lp + holt-winters-fefo", "scenario": _ENGINE.scenario_id}
+def health() -> dict[str, object]:
+    _, model, _ = get_shadow_config()
+    return {
+        "status": "ok",
+        "engine": "scipy-highs-lp + holt-winters-fefo",
+        "scenario": _ENGINE.scenario_id,
+        "ai_configured": is_shadow_configured(),
+        "ai_model": model,
+    }
 
 
 @app.get("/api/snapshot", response_model=DashboardSnapshot)
@@ -149,3 +169,62 @@ def get_fda_shortages_context() -> dict[str, object]:
                 {"generic_name": "Epinephrine 1mg/mL Ampoules", "status": "Critical Buffer", "availability": "Intermittent backorder", "therapeutic_category": "Emergency Care", "updated": "WHO EML Reference"},
             ],
         }
+
+
+@app.post("/api/ai/copilot", response_model=AiCopilotResponse)
+def run_ai_copilot(req: AiCopilotRequest) -> AiCopilotResponse:
+    """Answer clinical supply-chain questions grounded in live simulation state."""
+    snapshot = _ENGINE.analyze()
+    result = answer_supply_copilot(req.question, snapshot)
+    return AiCopilotResponse(
+        answer=str(result["answer"]),
+        mode=result["mode"],
+        model=str(result["model"]),
+        fallback_reason=result.get("fallback_reason"),
+    )
+
+
+@app.post("/api/ai/transfers/{transfer_id}/explain", response_model=AiTransferBriefResponse)
+def explain_transfer_ai(transfer_id: str) -> AiTransferBriefResponse:
+    """Generate a clinical transfer authorization memo for a proposed redistribution."""
+    snapshot = _ENGINE.analyze()
+    try:
+        result = explain_transfer_with_ai(transfer_id, snapshot)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return AiTransferBriefResponse(
+        transfer_id=transfer_id,
+        brief=str(result["brief"]),
+        mode=result["mode"],
+        model=str(result["model"]),
+        fallback_reason=result.get("fallback_reason"),
+    )
+
+
+@app.post("/api/ai/induce-text", response_model=AiUnstructuredParseResponse)
+def ai_parse_and_induce(req: AiUnstructuredParseRequest) -> AiUnstructuredParseResponse:
+    """Extract structured hospital inventory rows from clinical prose and induce into the engine."""
+    global _ENGINE
+    try:
+        parsed = parse_unstructured_telemetry(req.raw_text)
+        rows = [InduceRow(**item) for item in parsed["rows"]]
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    snapshot: DashboardSnapshot | None = None
+    if req.induce_immediately:
+        try:
+            _ENGINE = build_engine_from_induced_data(
+                InduceDataRequest(dataset_name=req.dataset_name, rows=rows)
+            )
+            snapshot = _ENGINE.analyze()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return AiUnstructuredParseResponse(
+        parsed_rows=rows,
+        mode=parsed["mode"],
+        model=str(parsed["model"]),
+        fallback_reason=parsed.get("fallback_reason"),
+        snapshot=snapshot,
+    )

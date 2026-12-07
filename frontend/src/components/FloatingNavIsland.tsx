@@ -33,6 +33,7 @@ interface FloatingNavIslandProps {
   onToggleSimulator: () => void;
   onOpenCommandPalette: () => void;
   onOpenAdjustModal: () => void;
+  onOpenCopilot: () => void;
   badges: {
     predictions: number;
     redistribution: number;
@@ -61,6 +62,7 @@ export function FloatingNavIsland({
   onToggleSimulator,
   onOpenCommandPalette,
   onOpenAdjustModal,
+  onOpenCopilot,
   badges,
 }: FloatingNavIslandProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -77,14 +79,14 @@ export function FloatingNavIsland({
       <div className="sticky top-3 z-40 px-3 sm:px-6 max-w-[1520px] mx-auto">
         <nav
           aria-label="Primary workspace navigation"
-          className="liquid-island rounded-full px-3 py-2 flex items-center justify-between gap-2"
+          className="liquid-island rounded-full px-2.5 py-1.5 flex items-center justify-between gap-1.5"
         >
           {/* Brand Mark */}
-          <div className="flex items-center gap-2.5 pl-1 shrink-0">
+          <div className="flex items-center gap-2 pl-0.5 shrink-0">
             <button
               type="button"
               onClick={() => onSelect("dashboard")}
-              className="flex items-center gap-2.5 cursor-pointer group"
+              className="flex items-center gap-2 cursor-pointer group"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-400/12 border border-teal-400/30 text-teal-300 transition-transform duration-200 group-hover:scale-105">
                 <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -98,11 +100,11 @@ export function FloatingNavIsland({
                 </span>
               </span>
             </button>
-            <StatusDot tone="teal" pulse className="hidden md:inline-flex" title="Optimization Engine Active" />
+            <StatusDot tone="teal" pulse className="hidden 2xl:inline-flex" title="Optimization Engine Active" />
           </div>
 
-          {/* Desktop Animate UI MotionHighlight Navigation Pills */}
-          <div className="hidden xl:flex items-center">
+          {/* Unified Responsive MotionHighlight Navigation Pills (Tablet + Desktop) */}
+          <div className="hidden md:flex items-center min-w-0 overflow-x-auto">
             <MotionHighlight
               mode="children"
               controlledItems
@@ -120,16 +122,16 @@ export function FloatingNavIsland({
                       type="button"
                       onClick={() => onSelect(item.id)}
                       className={cx(
-                        "relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors",
+                        "relative inline-flex items-center gap-1 2xl:gap-1.5 px-1.5 lg:px-2 2xl:px-3 py-1.5 rounded-full text-[11px] 2xl:text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0",
                         active ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
                       )}
                     >
-                      <Icon size={14} weight={active ? "regular" : "light"} className={active ? "text-teal-300" : ""} />
+                      <Icon size={14} weight={active ? "regular" : "light"} className={cx("hidden xl:inline-flex", active ? "text-teal-300" : "")} />
                       <span>{item.label}</span>
                       {count > 0 && (
                         <span
                           className={cx(
-                            "font-mono text-[10px] px-1.5 py-0.2 rounded-full",
+                            "hidden xl:inline-flex font-mono text-[10px] px-1.5 py-0.2 rounded-full",
                             item.id === "predictions"
                               ? "bg-rose-400/15 text-rose-300"
                               : "bg-teal-400/15 text-teal-300"
@@ -145,36 +147,16 @@ export function FloatingNavIsland({
             </MotionHighlight>
           </div>
 
-          {/* Compact tablet nav */}
-          <div className="hidden md:flex xl:hidden items-center gap-1 overflow-x-auto">
-            {NAV_ITEMS.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelect(item.id)}
-                  className={cx(
-                    "px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap",
-                    active ? "bg-white/[0.09] text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-
           {/* Right Actions */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onOpenCommandPalette}
-              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-300 hover:bg-white/[0.08] tactile-btn cursor-pointer"
+              className="hidden 2xl:inline-flex items-center gap-1 h-8 px-2 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-300 hover:bg-white/[0.08] tactile-btn cursor-pointer"
               title="Open Command Palette (Ctrl+K)"
             >
               <Command size={12} weight="light" />
-              <span>K</span>
+              <span className="hidden 2xl:inline">K</span>
             </button>
 
             <button
@@ -194,21 +176,31 @@ export function FloatingNavIsland({
 
             <button
               type="button"
+              onClick={onOpenCopilot}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium border border-teal-400/30 bg-teal-400/12 text-teal-200 hover:bg-teal-400/20 tactile-btn cursor-pointer whitespace-nowrap"
+              title="Open Shadow-Qwen AI Supply Copilot"
+            >
+              <Sparkle size={13} weight="light" />
+              <span className="hidden sm:inline">Ask AI</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleSimulator}
               className={cx(
-                "inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium border tactile-btn cursor-pointer",
+                "inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium border tactile-btn cursor-pointer whitespace-nowrap",
                 showSimulator
                   ? "bg-amber-400/15 border-amber-400/35 text-amber-200"
                   : "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]"
               )}
             >
-              <SlidersHorizontal size={14} weight="light" />
+              <SlidersHorizontal size={13} weight="light" />
               <span className="hidden sm:inline">What-If</span>
             </button>
 
-            <LiquidButton variant="primary" onClick={onOpenAdjustModal} className="min-h-[36px] h-9 px-3.5">
-              <span className="inline-flex items-center gap-1.5">
-                <Plus size={13} weight="bold" />
+            <LiquidButton variant="primary" onClick={onOpenAdjustModal} className="min-h-[32px] h-8 px-3">
+              <span className="inline-flex items-center gap-1">
+                <Plus size={12} weight="bold" />
                 <span className="hidden sm:inline">Log Stock</span>
               </span>
             </LiquidButton>

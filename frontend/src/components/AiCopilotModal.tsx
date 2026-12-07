@@ -1,0 +1,299 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, Copy, Cpu, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
+import { askAiCopilot } from "../engine/apiClient";
+import type { AiHealthStatus, AiInferenceMode, DashboardSnapshot } from "../types/supply";
+import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
+import { LiquidButton } from "./ui/animateui/LiquidButton";
+import { StatusDot } from "./ui/boardui/StatusDot";
+
+interface CopilotTurn {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  mode?: AiInferenceMode;
+  model?: string;
+  fallbackReason?: string | null;
+}
+
+interface AiCopilotModalProps {
+  open: boolean;
+  snapshot: DashboardSnapshot;
+  aiHealth: AiHealthStatus | null;
+  initialPrompt?: string | null;
+  onConsumeInitialPrompt?: () => void;
+  onClose: () => void;
+}
+
+export function AiCopilotModal({
+  open,
+  snapshot,
+  aiHealth,
+  initialPrompt,
+  onConsumeInitialPrompt,
+  onClose,
+}: AiCopilotModalProps) {
+  const [question, setQuestion] = useState("");
+  const [turns, setTurns] = useState<CopilotTurn[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const quickPrompts = useMemo(() => {
+    const topCrit = snapshot.predictions.find((p) => p.status === "critical") ?? snapshot.predictions[0];
+    const topTarget = topCrit
+      ? `${topCrit.facility_code} (${topCrit.medicine_name.split("(")[0].trim()})`
+      : "critical wards";
+    return [
+      `Why is ${topTarget} at risk and what transfer resolves it?`,
+      "Draft an executive transfer & replenishment memo for leadership",
+      "Which expiring batches carry the highest Domino Contagion risk?",
+      "Summarize our Consolidated VRP routes and 99% SLA procurement POs",
+    ];
+  }, [snapshot]);
+
+  const submitQuestion = async (promptText: string) => {
+    const trimmed = promptText.trim();
+    if (!trimmed || loading) return;
+    const userTurn: CopilotTurn = { id: `u-${Date.now()}`, role: "user", content: trimmed };
+    setTurns((prev) => [...prev, userTurn]);
+    setQuestion("");
+    setLoading(true);
+    try {
+      const res = await askAiCopilot(trimmed, snapshot);
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: res.answer,
+          mode: res.mode,
+          model: res.model,
+          fallbackReason: res.fallback_reason,
+        },
+      ]);
+    } catch (err) {
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "assistant",
+          content: err instanceof Error ? err.message : "Failed to query AI Copilot.",
+          mode: "grounded-fallback",
+          model: aiHealth?.ai_model ?? "shadow-qwen",
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open && initialPrompt) {
+      void submitQuestion(initialPrompt);
+      onConsumeInitialPrompt?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialPrompt]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [turns, loading]);
+
+  const copyTurn = (id: string, text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+          />
+          <motion.aside
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 290, damping: 32 }}
+            aria-label="Shadow-Qwen AI Supply Copilot"
+            className="relative z-10 w-full max-w-xl bg-[#0d0f15] border-l border-white/[0.1] p-5 flex flex-col justify-between h-full"
+          >
+            {/* Header */}
+            <div className="pb-4 border-b border-white/[0.08] flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Sparkle size={16} weight="fill" className="text-teal-300" />
+                  <h2 className="text-base font-semibold text-zinc-100">Shadow-Qwen Clinical Supply Copilot</h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-400/10 border border-teal-400/25 text-teal-300">
+                    <StatusDot tone={aiHealth?.ai_configured ? "teal" : "amber"} />
+                    {aiHealth?.ai_model ?? "shadow-qwen"}
+                  </span>
+                  <span className="text-zinc-400">
+                    Grounded in {snapshot.facilities.length} facilities • Day {snapshot.workflow_metrics.current_day}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close AI Copilot"
+                className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X size={18} weight="light" />
+              </button>
+            </div>
+
+            {/* Conversation Stream */}
+            <div ref={scrollRef} className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
+              {turns.length === 0 ? (
+                <div className="bezel-outer">
+                  <div className="bezel-core p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                      <Cpu size={15} weight="light" className="text-teal-300" />
+                      <span>Telemetry-Grounded Reasoning Engine</span>
+                    </div>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Every answer is anchored in live Holt-Winters forecasts, 200-path Monte Carlo FEFO quantiles,
+                      Domino Contagion scores, SciPy HiGHS transfers, and dual-variance EOQ orders—with automatic offline deterministic fallback if your tailnet is disconnected.
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 pt-1">
+                      {quickPrompts.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => void submitQuestion(p)}
+                          className="text-left rounded-xl border border-white/[0.07] bg-[#0b0d13] hover:border-teal-400/35 px-3 py-2.5 text-xs text-zinc-200 transition-colors cursor-pointer"
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {turns.map((turn) => (
+                    <div
+                      key={turn.id}
+                      className={
+                        turn.role === "user"
+                          ? "ml-8 rounded-2xl border border-teal-400/25 bg-teal-400/10 px-4 py-3 text-xs text-zinc-100"
+                          : "bezel-outer"
+                      }
+                    >
+                      {turn.role === "user" ? (
+                        <p className="leading-relaxed">{turn.content}</p>
+                      ) : (
+                        <div className="bezel-core p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                            <span
+                              className={
+                                turn.mode === "shadow-qwen"
+                                  ? "px-2 py-0.5 rounded-full bg-teal-400/15 text-teal-300 border border-teal-400/30"
+                                  : "px-2 py-0.5 rounded-full bg-amber-400/12 text-amber-200 border border-amber-400/25"
+                              }
+                            >
+                              {turn.mode === "shadow-qwen" ? `LIVE • ${turn.model}` : `FALLBACK • ${turn.model}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyTurn(turn.id, turn.content)}
+                              className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                            >
+                              {copiedId === turn.id ? (
+                                <>
+                                  <Check size={12} weight="bold" className="text-emerald-300" /> Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={12} weight="light" /> Copy
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-xs text-zinc-200 whitespace-pre-line leading-relaxed">{turn.content}</p>
+                          {turn.fallbackReason && turn.mode === "grounded-fallback" && (
+                            <p className="text-[10px] font-mono text-zinc-500 border-t border-white/[0.06] pt-2">
+                              Offline fallback active ({turn.fallbackReason})
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {loading && (
+                    <div className="bezel-outer">
+                      <div className="bezel-core p-4">
+                        <ThinkingLoader
+                          phases={["Packing Live Telemetry", "Querying Shadow-Qwen", "Verifying Quantitative Facts"]}
+                          done={false}
+                          size="sm"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Quick follow-up chips + Input */}
+            <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+              {turns.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {quickPrompts.slice(0, 3).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void submitQuestion(p)}
+                      className="shrink-0 px-2.5 py-1 rounded-full border border-white/[0.08] bg-[#141720] hover:border-teal-400/35 text-[11px] text-zinc-300 cursor-pointer"
+                    >
+                      {p.length > 44 ? `${p.slice(0, 42)}…` : p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitQuestion(question);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Ask about shortages, FEFO batches, VRP transfers, or leadership memos..."
+                  aria-label="Ask Shadow-Qwen Supply Copilot"
+                  className="flex-1 h-10 rounded-full bg-[#141720] border border-white/[0.1] px-4 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-teal-400/45 outline-none"
+                />
+                <LiquidButton
+                  type="submit"
+                  variant="primary"
+                  disabled={loading || !question.trim()}
+                  className="h-10 min-h-[40px] px-4 shrink-0"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <PaperPlaneRight size={14} weight="light" /> Ask
+                  </span>
+                </LiquidButton>
+              </form>
+            </div>
+          </motion.aside>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

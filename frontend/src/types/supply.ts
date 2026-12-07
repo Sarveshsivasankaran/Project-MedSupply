@@ -323,3 +323,45 @@ export interface FdaShortageItem {
   therapeutic_category: string;
   updated: string;
 }
+
+export type AiInferenceMode = "shadow-qwen" | "grounded-fallback";
+
+export interface AiHealthStatus {
+  status: string;
+  engine: string;
+  scenario: string;
+  ai_configured: boolean;
+  ai_model: string;
+}
+
+export interface AiCopilotResponse {
+  answer: string;
+  mode: AiInferenceMode;
+  model: string;
+  fallback_reason?: string | null;
+}
+
+export interface AiTransferBriefResponse {
+  transfer_id: string;
+  brief: string;
+  mode: AiInferenceMode;
+  model: string;
+  fallback_reason?: string | null;
+}
+
+export interface AiUnstructuredParseResponse {
+  parsed_rows: InduceRowInput[];
+  mode: AiInferenceMode;
+  model: string;
+  fallback_reason?: string | null;
+  snapshot?: DashboardSnapshot | null;
+}
+
+export interface HealthStatus {
+  status: string;
+  engine: string;
+  scenario: string;
+  ai_configured?: boolean;
+  ai_model?: string;
+}
+

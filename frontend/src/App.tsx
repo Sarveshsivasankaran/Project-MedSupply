@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AiCopilotModal } from "./components/AiCopilotModal";
 import { BatchInspectorModal } from "./components/BatchInspectorModal";
 import { FloatingNavIsland } from "./components/FloatingNavIsland";
 import { HeroTelemetryStrip } from "./components/HeroTelemetryStrip";
@@ -13,8 +14,10 @@ import {
   advanceSimulationDays,
   decideProcurement,
   decideTransfer,
+  fetchHealthStatus,
   fetchSnapshot,
   induceRealData,
+  parseAndInduceText,
   resetScenario,
   updateSimulation,
 } from "./engine/apiClient";
@@ -27,6 +30,7 @@ import { ReportsView } from "./pages/ReportsView";
 import { SettingsView } from "./pages/SettingsView";
 import { WorkflowView } from "./pages/WorkflowView";
 import type {
+  AiHealthStatus,
   DashboardSnapshot,
   NavTab,
   ScenarioId,
@@ -37,6 +41,7 @@ import type {
 
 export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [aiHealth, setAiHealth] = useState<AiHealthStatus | null>(null);
   const [engineMode, setEngineMode] = useState<"fastapi" | "local">("local");
   const [computing, setComputing] = useState(false);
   const [autoPlaying, setAutoPlaying] = useState(false);
@@ -47,6 +52,7 @@ export function App() {
   const [selectedTransfer, setSelectedTransfer] = useState<TransferProposal | null>(null);
   const [selectedPrediction, setSelectedPrediction] = useState<StockoutPrediction | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -60,6 +66,16 @@ export function App() {
       setSnapshot(res.snapshot);
       setEngineMode(res.mode);
       setTimeout(() => setComputing(false), 500);
+    });
+    fetchHealthStatus().then((res) => {
+      if (!res) return;
+      setAiHealth({
+        status: res.status,
+        engine: res.engine,
+        scenario: res.scenario,
+        ai_configured: Boolean(res.ai_configured),
+        ai_model: res.ai_model ?? "shadow-qwen",
+      });
     });
   }, []);
 
@@ -139,6 +155,32 @@ export function App() {
     setEngineMode(res.mode);
     setTimeout(() => setComputing(false), 450);
     notify(`Induced "${datasetName}" — ${res.snapshot.transfers.length} LP transfers generated.`);
+  };
+
+  const handleInduceAiText = async (datasetName: string, rawText: string) => {
+    setAutoPlaying(false);
+    setComputing(true);
+    try {
+      const res = await parseAndInduceText({
+        dataset_name: datasetName,
+        raw_text: rawText,
+        induce_immediately: true,
+      });
+      if (res.snapshot) {
+        setSnapshot(res.snapshot);
+        setEngineMode("fastapi");
+        notify(
+          `AI parsed ${res.parsed_rows.length} rows (${res.mode}) and solved ${res.snapshot.transfers.length} LP transfers.`
+        );
+      }
+      return {
+        count: res.parsed_rows.length,
+        mode: res.mode,
+        model: res.model,
+      };
+    } finally {
+      setTimeout(() => setComputing(false), 400);
+    }
   };
 
   const handleRunGuidedAutopilot = async () => {
@@ -228,6 +270,10 @@ export function App() {
         onToggleSimulator={() => setShowSimulator((v) => !v)}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenAdjustModal={() => setAdjustOpen(true)}
+        onOpenCopilot={() => {
+          playBenchoTick(soundEnabled, 760);
+          setCopilotOpen(true);
+        }}
         badges={{
           predictions: snapshot.impact.at_risk_stockout_count,
           redistribution: snapshot.impact.suggested_transfers_count,
@@ -276,6 +322,7 @@ export function App() {
             onToggleAutoPlay={() => setAutoPlaying((v) => !v)}
             onReset={handleReset}
             onInduceData={handleInduceData}
+            onInduceAiText={handleInduceAiText}
             onRunGuidedAutopilot={handleRunGuidedAutopilot}
           />
         )}
@@ -299,7 +346,7 @@ export function App() {
         {activeTab === "procurement" && (
           <ProcurementView snapshot={snapshot} onDecision={handleProcurementDecision} />
         )}
-        {activeTab === "reports" && <ReportsView snapshot={snapshot} />}
+        {activeTab === "reports" && <ReportsView snapshot={snapshot} onOpenCopilot={() => setCopilotOpen(true)} />}
         {activeTab === "settings" && (
           <SettingsView
             config={snapshot.config}
@@ -320,8 +367,15 @@ export function App() {
       />
       <TransferDrawer
         transfer={selectedTransfer}
+        snapshot={snapshot}
         onClose={() => setSelectedTransfer(null)}
         onDecision={handleTransferDecision}
+      />
+      <AiCopilotModal
+        open={copilotOpen}
+        snapshot={snapshot}
+        aiHealth={aiHealth}
+        onClose={() => setCopilotOpen(false)}
       />
       <BatchInspectorModal
         prediction={selectedPrediction}

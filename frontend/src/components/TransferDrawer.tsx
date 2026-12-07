@@ -1,15 +1,42 @@
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CheckCircle, Snowflake, Truck, X } from "@phosphor-icons/react";
-import type { TransferProposal } from "../types/supply";
+import { ArrowRight, CheckCircle, Snowflake, Sparkle, Truck, X } from "@phosphor-icons/react";
+import { explainTransferAi } from "../engine/apiClient";
+import type { AiTransferBriefResponse, DashboardSnapshot, TransferProposal } from "../types/supply";
+import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
 
 interface TransferDrawerProps {
   transfer: TransferProposal | null;
+  snapshot?: DashboardSnapshot;
   onClose: () => void;
   onDecision: (id: string, decision: "approve" | "dismiss") => void;
 }
 
-export function TransferDrawer({ transfer, onClose, onDecision }: TransferDrawerProps) {
+export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: TransferDrawerProps) {
+  const [aiBrief, setAiBrief] = useState<AiTransferBriefResponse | null>(null);
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAiBrief(null);
+    setBriefError(null);
+    setBriefLoading(false);
+  }, [transfer?.id]);
+
+  const handleGenerateBrief = async () => {
+    if (!transfer || briefLoading) return;
+    setBriefLoading(true);
+    setBriefError(null);
+    try {
+      const res = await explainTransferAi(transfer.id, snapshot);
+      setAiBrief(res);
+    } catch (err) {
+      setBriefError(err instanceof Error ? err.message : "Unable to generate AI memo.");
+    } finally {
+      setBriefLoading(false);
+    }
+  };
   return (
     <AnimatePresence>
       {transfer && (
@@ -102,6 +129,41 @@ export function TransferDrawer({ transfer, onClose, onDecision }: TransferDrawer
                 <div className="rounded-xl border border-white/[0.08] bg-[#141720] p-3.5">
                   <p className="text-xs font-semibold text-emerald-300 mb-1">Counterfactual Analysis</p>
                   <p className="text-xs text-zinc-300 leading-relaxed">{transfer.counterfactual}</p>
+                </div>
+
+                <div className="rounded-xl border border-white/[0.08] bg-[#141720] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-300">
+                      <Sparkle size={14} weight="light" /> AI Authorization Memo
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleGenerateBrief}
+                      disabled={briefLoading}
+                      className="px-2.5 py-1 rounded-full bg-teal-400/12 border border-teal-400/30 hover:bg-teal-400/20 text-[11px] font-medium text-teal-200 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {briefLoading ? "Drafting..." : aiBrief ? "Regenerate Brief" : "Draft AI Memo"}
+                    </button>
+                  </div>
+
+                  {briefLoading && (
+                    <ThinkingLoader
+                      phases={["Auditing FEFO Batch", "Synthesizing Brief"]}
+                      done={false}
+                      size="sm"
+                    />
+                  )}
+                  {briefError && <p className="text-xs text-rose-300">{briefError}</p>}
+                  {aiBrief && !briefLoading && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">
+                        {aiBrief.brief}
+                      </p>
+                      <p className="font-mono text-[10px] text-zinc-500">
+                        {aiBrief.model} • {aiBrief.mode}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

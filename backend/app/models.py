@@ -334,3 +334,37 @@ class InduceDataRequest(BaseModel):
     dataset_name: str = "Induced Real-World Hospital Telemetry"
     csv_text: Optional[str] = None
     rows: Optional[list[InduceRow]] = None
+
+
+class AiCopilotRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=1200)
+
+
+class AiCopilotResponse(BaseModel):
+    answer: str
+    mode: Literal["shadow-qwen", "grounded-fallback"]
+    model: str
+    fallback_reason: Optional[str] = None
+
+
+class AiTransferBriefResponse(BaseModel):
+    transfer_id: str
+    brief: str
+    mode: Literal["shadow-qwen", "grounded-fallback"]
+    model: str
+    fallback_reason: Optional[str] = None
+
+
+class AiUnstructuredParseRequest(BaseModel):
+    raw_text: str = Field(..., min_length=4, max_length=12000)
+    dataset_name: str = "AI-Extracted Clinical Supply Telemetry"
+    induce_immediately: bool = True
+
+
+class AiUnstructuredParseResponse(BaseModel):
+    parsed_rows: list[InduceRow]
+    mode: Literal["shadow-qwen", "grounded-fallback"]
+    model: str
+    fallback_reason: Optional[str] = None
+    snapshot: Optional[DashboardSnapshot] = None
+

@@ -126,3 +126,74 @@ def test_shelfwatch_monte_carlo_fingerprinter_domino_and_vrp_chaining():
     assert snap["procurements"][0]["service_level_pct"] == 99.0
     assert snap["procurements"][0]["safety_stock"] > 0
 
+
+def test_health_reports_ai_config_without_leaking_secret():
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert "ai_configured" in body
+    assert body["ai_model"]
+    assert "ibp_" not in res.text
+    assert "api_key" not in res.text.lower()
+
+
+def test_ai_copilot_and_transfer_brief_grounded_and_secret_safe():
+    client.post("/api/reset?scenario=challenge")
+    snap = client.get("/api/snapshot?scenario=challenge").json()
+    med_x_trf = next(
+        t for t in snap["transfers"] if t["medicine_id"] == "med-x" and t["to_facility_id"] == "fac-a"
+    )
+
+    copilot_res = client.post(
+        "/api/ai/copilot",
+        json={"question": "Why is Facility A at risk for Medicine X and what transfer should we approve?"},
+    )
+    assert copilot_res.status_code == 200
+    cp = copilot_res.json()
+    assert cp["mode"] in ("shadow-qwen", "grounded-fallback")
+    assert len(cp["answer"]) > 20
+    assert "FAC-A" in cp["answer"] or "Facility A" in cp["answer"]
+    assert "ibp_" not in copilot_res.text
+
+    brief_res = client.post(f"/api/ai/transfers/{med_x_trf['id']}/explain")
+    assert brief_res.status_code == 200
+    bf = brief_res.json()
+    assert bf["transfer_id"] == med_x_trf["id"]
+    assert bf["mode"] in ("shadow-qwen", "grounded-fallback")
+    assert len(bf["brief"]) > 20
+    assert "ibp_" not in brief_res.text
+
+    missing = client.post("/api/ai/transfers/nonexistent-transfer-id/explain")
+    assert missing.status_code == 404
+
+
+def test_ai_unstructured_telemetry_parsing_and_induction():
+    raw_note = "\n".join(
+        [
+            "ICU-NORTH: 4 units of Norepinephrine left, burning 2.5 units/day, expiring in 45d",
+            "DEPOT-CENTRAL: 130 units of Norepinephrine in stock, burning 2.0 units/day, expiring in 16d",
+            "CLINIC-EAST: 22 units of Norepinephrine left, burning 1.5 units/day, expiring in 75d",
+        ]
+    )
+    res = client.post(
+        "/api/ai/induce-text",
+        json={"raw_text": raw_note, "dataset_name": "AI Clinical Dispatch", "induce_immediately": True},
+    )
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["mode"] in ("shadow-qwen", "grounded-fallback")
+    assert len(payload["parsed_rows"]) == 3
+    assert payload["parsed_rows"][0]["daily_consumption"] == 2.5
+    assert payload["snapshot"] is not None
+    assert payload["snapshot"]["scenario_id"] == "induced"
+    assert len(payload["snapshot"]["transfers"]) >= 1
+    assert "ibp_" not in res.text
+
+    bad = client.post(
+        "/api/ai/induce-text",
+        json={"raw_text": "no numbers or medicines here at all", "induce_immediately": False},
+    )
+    assert bad.status_code == 400
+
+
