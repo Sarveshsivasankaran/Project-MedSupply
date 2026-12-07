@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Copy, Cpu, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
 import { askAiCopilot } from "../engine/apiClient";
 import type { AiHealthStatus, AiInferenceMode, DashboardSnapshot } from "../types/supply";
+import { useModalA11y } from "../utils/useModalA11y";
 import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
 import { StatusDot } from "./ui/boardui/StatusDot";
@@ -38,6 +39,7 @@ export function AiCopilotModal({
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useModalA11y<HTMLElement>(open, onClose);
 
   const quickPrompts = useMemo(() => {
     const topCrit = snapshot.predictions.find((p) => p.status === "critical") ?? snapshot.predictions[0];
@@ -117,22 +119,29 @@ export function AiCopilotModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
+            aria-hidden="true"
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
           />
           <motion.aside
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-copilot-title"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 290, damping: 32 }}
-            aria-label="Shadow-Qwen AI Supply Copilot"
-            className="relative z-10 w-full max-w-xl bg-[#0d0f15] border-l border-white/[0.1] p-5 flex flex-col justify-between h-full"
+            className="relative z-10 w-full max-w-xl bg-[#0d0f15] border-l border-white/[0.1] p-5 flex flex-col justify-between h-full focus:outline-none"
           >
             {/* Header */}
             <div className="pb-4 border-b border-white/[0.08] flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <Sparkle size={16} weight="fill" className="text-teal-300" />
-                  <h2 className="text-base font-semibold text-zinc-100">Shadow-Qwen Clinical Supply Copilot</h2>
+                  <Sparkle size={16} weight="fill" className="text-teal-300" aria-hidden="true" />
+                  <h2 id="ai-copilot-title" className="text-base font-semibold text-zinc-100">
+                    Shadow-Qwen Clinical Supply Copilot
+                  </h2>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-400/10 border border-teal-400/25 text-teal-300">
@@ -155,7 +164,7 @@ export function AiCopilotModal({
             </div>
 
             {/* Conversation Stream */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
+            <div ref={scrollRef} aria-live="polite" className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
               {turns.length === 0 ? (
                 <div className="bezel-outer">
                   <div className="bezel-core p-4 space-y-3">
@@ -224,7 +233,7 @@ export function AiCopilotModal({
                           </div>
                           <p className="text-xs text-zinc-200 whitespace-pre-line leading-relaxed">{turn.content}</p>
                           {turn.fallbackReason && turn.mode === "grounded-fallback" && (
-                            <p className="text-[10px] font-mono text-zinc-500 border-t border-white/[0.06] pt-2">
+                            <p className="text-[10px] font-mono text-zinc-400 border-t border-white/[0.06] pt-2">
                               Offline fallback active ({turn.fallbackReason})
                             </p>
                           )}
@@ -277,7 +286,7 @@ export function AiCopilotModal({
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask about shortages, FEFO batches, VRP transfers, or leadership memos..."
                   aria-label="Ask Shadow-Qwen Supply Copilot"
-                  className="flex-1 h-10 rounded-full bg-[#141720] border border-white/[0.1] px-4 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-teal-400/45 outline-none"
+                  className="flex-1 h-10 rounded-full bg-[#141720] border border-white/[0.1] px-4 text-xs text-zinc-100 placeholder:text-zinc-400 focus:border-teal-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
                 />
                 <LiquidButton
                   type="submit"

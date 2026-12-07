@@ -1,13 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { AiCopilotModal } from "./components/AiCopilotModal";
-import { BatchInspectorModal } from "./components/BatchInspectorModal";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { MotionConfig } from "motion/react";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FloatingNavIsland } from "./components/FloatingNavIsland";
 import { HeroTelemetryStrip } from "./components/HeroTelemetryStrip";
-import { StockAdjustModal } from "./components/StockAdjustModal";
 import { ToastBanner } from "./components/ToastBanner";
-import { TransferDrawer } from "./components/TransferDrawer";
-import { WhatIfSimulatorBar } from "./components/WhatIfSimulatorBar";
-import { CommandPalette } from "./components/ui/boardui/CommandPalette";
 import { playBenchoTick } from "./components/ui/bencho/sound";
 import {
   adjustInventory,
@@ -22,13 +18,6 @@ import {
   updateSimulation,
 } from "./engine/apiClient";
 import { DashboardView } from "./pages/DashboardView";
-import { InventoryView } from "./pages/InventoryView";
-import { PredictionsView } from "./pages/PredictionsView";
-import { ProcurementView } from "./pages/ProcurementView";
-import { RedistributionView } from "./pages/RedistributionView";
-import { ReportsView } from "./pages/ReportsView";
-import { SettingsView } from "./pages/SettingsView";
-import { WorkflowView } from "./pages/WorkflowView";
 import type {
   AiHealthStatus,
   DashboardSnapshot,
@@ -38,6 +27,41 @@ import type {
   StockoutPrediction,
   TransferProposal,
 } from "./types/supply";
+
+const AiCopilotModal = lazy(() => import("./components/AiCopilotModal").then((m) => ({ default: m.AiCopilotModal })));
+const BatchInspectorModal = lazy(() =>
+  import("./components/BatchInspectorModal").then((m) => ({ default: m.BatchInspectorModal }))
+);
+const StockAdjustModal = lazy(() =>
+  import("./components/StockAdjustModal").then((m) => ({ default: m.StockAdjustModal }))
+);
+const TransferDrawer = lazy(() => import("./components/TransferDrawer").then((m) => ({ default: m.TransferDrawer })));
+const WhatIfSimulatorBar = lazy(() =>
+  import("./components/WhatIfSimulatorBar").then((m) => ({ default: m.WhatIfSimulatorBar }))
+);
+const CommandPalette = lazy(() =>
+  import("./components/ui/boardui/CommandPalette").then((m) => ({ default: m.CommandPalette }))
+);
+const InventoryView = lazy(() => import("./pages/InventoryView").then((m) => ({ default: m.InventoryView })));
+const PredictionsView = lazy(() => import("./pages/PredictionsView").then((m) => ({ default: m.PredictionsView })));
+const ProcurementView = lazy(() => import("./pages/ProcurementView").then((m) => ({ default: m.ProcurementView })));
+const RedistributionView = lazy(() =>
+  import("./pages/RedistributionView").then((m) => ({ default: m.RedistributionView }))
+);
+const ReportsView = lazy(() => import("./pages/ReportsView").then((m) => ({ default: m.ReportsView })));
+const SettingsView = lazy(() => import("./pages/SettingsView").then((m) => ({ default: m.SettingsView })));
+const WorkflowView = lazy(() => import("./pages/WorkflowView").then((m) => ({ default: m.WorkflowView })));
+
+function ViewSuspenseFallback() {
+  return (
+    <div className="bezel-outer" role="status" aria-label="Loading module">
+      <div className="bezel-core p-6 space-y-3 animate-pulse">
+        <div className="h-4 w-48 rounded bg-white/10" />
+        <div className="h-24 rounded-xl bg-white/[0.04]" />
+      </div>
+    </div>
+  );
+}
 
 export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -54,6 +78,15 @@ export function App() {
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const simDebounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (simDebounceRef.current !== null) {
+        window.clearTimeout(simDebounceRef.current);
+      }
+    };
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -119,12 +152,21 @@ export function App() {
     );
   };
 
-  const handleSimulationChange = async (next: SimulationConfig) => {
-    setComputing(true);
-    const res = await updateSimulation(next);
-    setSnapshot(res.snapshot);
-    setEngineMode(res.mode);
-    setTimeout(() => setComputing(false), 350);
+  const handleSimulationChange = (next: SimulationConfig) => {
+    setSnapshot((prev) => (prev ? { ...prev, config: next } : prev));
+    if (simDebounceRef.current !== null) {
+      window.clearTimeout(simDebounceRef.current);
+    }
+    simDebounceRef.current = window.setTimeout(async () => {
+      setComputing(true);
+      try {
+        const res = await updateSimulation(next);
+        setSnapshot(res.snapshot);
+        setEngineMode(res.mode);
+      } finally {
+        setTimeout(() => setComputing(false), 300);
+      }
+    }, 80);
   };
 
   const handleReset = async () => {
@@ -256,140 +298,168 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] obsidian-canvas pb-10">
-      <FloatingNavIsland
-        activeTab={activeTab}
-        onSelect={(tab) => {
-          playBenchoTick(soundEnabled, 660);
-          setActiveTab(tab);
-        }}
-        engineMode={engineMode}
-        showSimulator={showSimulator}
-        soundEnabled={soundEnabled}
-        onToggleSound={() => setSoundEnabled((v) => !v)}
-        onToggleSimulator={() => setShowSimulator((v) => !v)}
-        onOpenCommandPalette={() => setCommandOpen(true)}
-        onOpenAdjustModal={() => setAdjustOpen(true)}
-        onOpenCopilot={() => {
-          playBenchoTick(soundEnabled, 760);
-          setCopilotOpen(true);
-        }}
-        badges={{
-          predictions: snapshot.impact.at_risk_stockout_count,
-          redistribution: snapshot.impact.suggested_transfers_count,
-          procurement: snapshot.impact.pending_procurement_count,
-        }}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-[100dvh] obsidian-canvas pb-10">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-full focus:bg-teal-400 focus:text-[#090a0e] focus:text-xs focus:font-semibold"
+        >
+          Skip to main workspace
+        </a>
 
-      <main className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-5 space-y-5">
-        <HeroTelemetryStrip
-          scenarioId={snapshot.scenario_id}
-          currentDay={snapshot.workflow_metrics.current_day}
-          simDate={snapshot.workflow_metrics.sim_date}
-          impact={snapshot.impact}
-          computing={computing}
-          onSwitchScenario={handleSwitchScenario}
-          onAdvanceOneDay={() => handleAdvanceDays(1)}
-          onOpenWorkflow={() => setActiveTab("workflow")}
-          onReset={handleReset}
+        <FloatingNavIsland
+          activeTab={activeTab}
+          onSelect={(tab) => {
+            playBenchoTick(soundEnabled, 660);
+            setActiveTab(tab);
+          }}
+          engineMode={engineMode}
+          showSimulator={showSimulator}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onToggleSimulator={() => setShowSimulator((v) => !v)}
+          onOpenCommandPalette={() => setCommandOpen(true)}
+          onOpenAdjustModal={() => setAdjustOpen(true)}
+          onOpenCopilot={() => {
+            playBenchoTick(soundEnabled, 760);
+            setCopilotOpen(true);
+          }}
+          badges={{
+            predictions: snapshot.impact.at_risk_stockout_count,
+            redistribution: snapshot.impact.suggested_transfers_count,
+            procurement: snapshot.impact.pending_procurement_count,
+          }}
         />
 
-        {showSimulator && (
-          <WhatIfSimulatorBar
-            config={snapshot.config}
-            facilities={snapshot.facilities}
-            soundEnabled={soundEnabled}
-            onChange={handleSimulationChange}
-          />
-        )}
+        <main id="main-content" tabIndex={-1} className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-5 space-y-5 focus:outline-none">
+          <ErrorBoundary>
+            <HeroTelemetryStrip
+              scenarioId={snapshot.scenario_id}
+              currentDay={snapshot.workflow_metrics.current_day}
+              simDate={snapshot.workflow_metrics.sim_date}
+              impact={snapshot.impact}
+              computing={computing}
+              onSwitchScenario={handleSwitchScenario}
+              onAdvanceOneDay={() => handleAdvanceDays(1)}
+              onOpenWorkflow={() => setActiveTab("workflow")}
+              onReset={handleReset}
+            />
 
-        {activeTab === "dashboard" && (
-          <DashboardView
-            snapshot={snapshot}
-            onNavigate={setActiveTab}
-            onApproveTransfer={(id) => handleTransferDecision(id, "approve")}
-            onDismissTransfer={(id) => handleTransferDecision(id, "dismiss")}
-            onApproveProcurement={(id) => handleProcurementDecision(id, "approve")}
-            onInspectTransfer={setSelectedTransfer}
-            onInspectPrediction={setSelectedPrediction}
-          />
-        )}
-        {activeTab === "workflow" && (
-          <WorkflowView
-            snapshot={snapshot}
-            autoPlaying={autoPlaying}
-            onAdvanceDays={handleAdvanceDays}
-            onToggleAutoPlay={() => setAutoPlaying((v) => !v)}
-            onReset={handleReset}
-            onInduceData={handleInduceData}
-            onInduceAiText={handleInduceAiText}
-            onRunGuidedAutopilot={handleRunGuidedAutopilot}
-          />
-        )}
-        {activeTab === "inventory" && (
-          <InventoryView
-            snapshot={snapshot}
-            onInspectPrediction={setSelectedPrediction}
-            onOpenAdjust={() => setAdjustOpen(true)}
-          />
-        )}
-        {activeTab === "predictions" && (
-          <PredictionsView snapshot={snapshot} onInspectPrediction={setSelectedPrediction} />
-        )}
-        {activeTab === "redistribution" && (
-          <RedistributionView
-            snapshot={snapshot}
-            onDecision={handleTransferDecision}
-            onInspect={setSelectedTransfer}
-          />
-        )}
-        {activeTab === "procurement" && (
-          <ProcurementView snapshot={snapshot} onDecision={handleProcurementDecision} />
-        )}
-        {activeTab === "reports" && <ReportsView snapshot={snapshot} onOpenCopilot={() => setCopilotOpen(true)} />}
-        {activeTab === "settings" && (
-          <SettingsView
-            config={snapshot.config}
-            soundEnabled={soundEnabled}
-            onChange={handleSimulationChange}
-            onReset={handleReset}
-          />
-        )}
-      </main>
+            <Suspense fallback={null}>
+              {showSimulator && (
+                <WhatIfSimulatorBar
+                  config={snapshot.config}
+                  facilities={snapshot.facilities}
+                  soundEnabled={soundEnabled}
+                  onChange={handleSimulationChange}
+                />
+              )}
+            </Suspense>
 
-      <CommandPalette
-        open={commandOpen}
-        snapshot={snapshot}
-        onClose={() => setCommandOpen(false)}
-        onNavigate={setActiveTab}
-        onSelectTransfer={setSelectedTransfer}
-        onSelectPrediction={setSelectedPrediction}
-      />
-      <TransferDrawer
-        transfer={selectedTransfer}
-        snapshot={snapshot}
-        onClose={() => setSelectedTransfer(null)}
-        onDecision={handleTransferDecision}
-      />
-      <AiCopilotModal
-        open={copilotOpen}
-        snapshot={snapshot}
-        aiHealth={aiHealth}
-        onClose={() => setCopilotOpen(false)}
-      />
-      <BatchInspectorModal
-        prediction={selectedPrediction}
-        onClose={() => setSelectedPrediction(null)}
-      />
-      <StockAdjustModal
-        open={adjustOpen}
-        facilities={snapshot.facilities}
-        medicines={snapshot.medicines}
-        onClose={() => setAdjustOpen(false)}
-        onSubmit={handleAdjustStock}
-      />
-      <ToastBanner message={toast} onDismiss={() => setToast(null)} />
-    </div>
+            {activeTab === "dashboard" && (
+              <DashboardView
+                snapshot={snapshot}
+                onNavigate={setActiveTab}
+                onApproveTransfer={(id) => handleTransferDecision(id, "approve")}
+                onDismissTransfer={(id) => handleTransferDecision(id, "dismiss")}
+                onApproveProcurement={(id) => handleProcurementDecision(id, "approve")}
+                onInspectTransfer={setSelectedTransfer}
+                onInspectPrediction={setSelectedPrediction}
+              />
+            )}
+
+            <Suspense fallback={<ViewSuspenseFallback />}>
+              {activeTab === "workflow" && (
+                <WorkflowView
+                  snapshot={snapshot}
+                  autoPlaying={autoPlaying}
+                  onAdvanceDays={handleAdvanceDays}
+                  onToggleAutoPlay={() => setAutoPlaying((v) => !v)}
+                  onReset={handleReset}
+                  onInduceData={handleInduceData}
+                  onInduceAiText={handleInduceAiText}
+                  onRunGuidedAutopilot={handleRunGuidedAutopilot}
+                />
+              )}
+              {activeTab === "inventory" && (
+                <InventoryView
+                  snapshot={snapshot}
+                  onInspectPrediction={setSelectedPrediction}
+                  onOpenAdjust={() => setAdjustOpen(true)}
+                />
+              )}
+              {activeTab === "predictions" && (
+                <PredictionsView snapshot={snapshot} onInspectPrediction={setSelectedPrediction} />
+              )}
+              {activeTab === "redistribution" && (
+                <RedistributionView
+                  snapshot={snapshot}
+                  onDecision={handleTransferDecision}
+                  onInspect={setSelectedTransfer}
+                />
+              )}
+              {activeTab === "procurement" && (
+                <ProcurementView snapshot={snapshot} onDecision={handleProcurementDecision} />
+              )}
+              {activeTab === "reports" && <ReportsView snapshot={snapshot} onOpenCopilot={() => setCopilotOpen(true)} />}
+              {activeTab === "settings" && (
+                <SettingsView
+                  config={snapshot.config}
+                  soundEnabled={soundEnabled}
+                  onChange={handleSimulationChange}
+                  onReset={handleReset}
+                />
+              )}
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+
+        <Suspense fallback={null}>
+          {commandOpen && (
+            <CommandPalette
+              open={commandOpen}
+              snapshot={snapshot}
+              onClose={() => setCommandOpen(false)}
+              onNavigate={setActiveTab}
+              onSelectTransfer={setSelectedTransfer}
+              onSelectPrediction={setSelectedPrediction}
+            />
+          )}
+          {selectedTransfer && (
+            <TransferDrawer
+              transfer={selectedTransfer}
+              snapshot={snapshot}
+              onClose={() => setSelectedTransfer(null)}
+              onDecision={handleTransferDecision}
+            />
+          )}
+          {copilotOpen && (
+            <AiCopilotModal
+              open={copilotOpen}
+              snapshot={snapshot}
+              aiHealth={aiHealth}
+              onClose={() => setCopilotOpen(false)}
+            />
+          )}
+          {selectedPrediction && (
+            <BatchInspectorModal
+              prediction={selectedPrediction}
+              onClose={() => setSelectedPrediction(null)}
+            />
+          )}
+          {adjustOpen && (
+            <StockAdjustModal
+              open={adjustOpen}
+              facilities={snapshot.facilities}
+              medicines={snapshot.medicines}
+              onClose={() => setAdjustOpen(false)}
+              onSubmit={handleAdjustStock}
+            />
+          )}
+        </Suspense>
+        <ToastBanner message={toast} onDismiss={() => setToast(null)} />
+      </div>
+    </MotionConfig>
   );
 }
 

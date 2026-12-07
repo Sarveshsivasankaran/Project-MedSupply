@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, CheckCircle, Snowflake, Sparkle, Truck, X } from "@phosphor-icons/react";
 import { explainTransferAi } from "../engine/apiClient";
 import type { AiTransferBriefResponse, DashboardSnapshot, TransferProposal } from "../types/supply";
+import { useModalA11y } from "../utils/useModalA11y";
 import { ThinkingLoader } from "./ui/affectui/ThinkingLoader";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
 
@@ -17,6 +18,7 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
   const [aiBrief, setAiBrief] = useState<AiTransferBriefResponse | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
+  const dialogRef = useModalA11y<HTMLElement>(Boolean(transfer), onClose);
 
   useEffect(() => {
     setAiBrief(null);
@@ -46,21 +48,26 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
+            aria-hidden="true"
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
           />
           <motion.aside
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="transfer-drawer-title"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 290, damping: 32 }}
-            className="relative z-10 w-full max-w-lg bg-[#0d0f15] border-l border-white/[0.1] p-6 overflow-y-auto flex flex-col justify-between"
-            aria-label="Transfer Proposal Details"
+            className="relative z-10 w-full max-w-lg bg-[#0d0f15] border-l border-white/[0.1] p-6 overflow-y-auto flex flex-col justify-between focus:outline-none"
           >
             <div>
               <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/[0.08]">
                 <div>
                   <p className="font-mono text-[11px] uppercase tracking-wider text-teal-300">{transfer.id}</p>
-                  <h3 className="text-lg font-semibold text-zinc-50 mt-0.5">{transfer.medicine_name}</h3>
+                  <h3 id="transfer-drawer-title" className="text-lg font-semibold text-zinc-50 mt-0.5">{transfer.medicine_name}</h3>
                 </div>
                 <button
                   type="button"
@@ -159,7 +166,7 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
                       <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">
                         {aiBrief.brief}
                       </p>
-                      <p className="font-mono text-[10px] text-zinc-500">
+                      <p className="font-mono text-[10px] text-zinc-400">
                         {aiBrief.model} • {aiBrief.mode}
                       </p>
                     </div>

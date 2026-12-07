@@ -1,7 +1,17 @@
 """Pytest verification for Project MedSupply optimization, multi-day simulation, and data induction."""
 
+from concurrent.futures import ThreadPoolExecutor
+import io
+import json
+from unittest.mock import MagicMock
+
 from fastapi.testclient import TestClient
+
+from app.ai_copilot import reset_shadow_backoff
+from app.data_seed import get_challenge_dataset
+from app.engine import SupplyIntelligenceEngine
 from app.main import app
+from app.models import SimulationConfig
 
 
 client = TestClient(app)
@@ -195,5 +205,177 @@ def test_ai_unstructured_telemetry_parsing_and_induction():
         json={"raw_text": "no numbers or medicines here at all", "induce_immediately": False},
     )
     assert bad.status_code == 400
+
+
+def test_security_headers_and_cors_allowlist():
+    res = client.get("/api/health", headers={"Origin": "http://127.0.0.1:5173"})
+    assert res.status_code == 200
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert res.headers.get("cache-control") == "no-store"
+    assert res.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+
+    evil = client.get("/api/health", headers={"Origin": "https://untrusted-evil.example"})
+    assert evil.status_code == 200
+    assert evil.headers.get("access-control-allow-origin") is None
+
+
+def test_csv_formula_injection_sanitization_and_dos_row_cap():
+    formula_csv = """facility_code,facility_name,medicine_name,current_stock,daily_consumption,expiry_days
+=CMD|'/C calc'!A0,+Evil Hospital,-Heparin=1,5,2.0,30
+@SAFE-DEPOT,Depot North,Heparin,120,2.0,14"""
+    res = client.post("/api/induce", json={"dataset_name": "Sanitized CSV", "csv_text": formula_csv})
+    assert res.status_code == 200
+    data = res.json()
+    codes = [f["code"] for f in data["facilities"]]
+    names = [m["name"] for m in data["medicines"]]
+    assert not any(c.startswith(("=", "+", "-", "@")) for c in codes)
+    assert not any(f["name"].startswith(("=", "+", "-", "@")) for f in data["facilities"])
+    assert not any(m.startswith(("=", "+", "-", "@")) for m in names)
+
+    # Reject oversized CSV exceeding 500-row limit cleanly with 400
+    lines = ["facility_code,medicine_name,current_stock,daily_consumption,expiry_days"] + [
+        f"FAC-{i},MedA,20,1.0,60" for i in range(505)
+    ]
+    over_cap = client.post("/api/induce", json={"dataset_name": "Too Many", "csv_text": "\n".join(lines)})
+    assert over_cap.status_code == 400
+
+    # Reject malformed numeric cell cleanly with 400
+    bad_num = client.post(
+        "/api/induce",
+        json={
+            "dataset_name": "Bad Num",
+            "csv_text": "facility_code,medicine_name,current_stock,daily_consumption,expiry_days\nFAC-A,MedX,abc,2.0,30",
+        },
+    )
+    assert bad_num.status_code == 400
+
+
+def test_snapshot_cache_hit_and_mutation_invalidation():
+    facs, meds, batches, cons = get_challenge_dataset()
+    eng = SupplyIntelligenceEngine("challenge", "Cache Test", facs, meds, batches, cons)
+    snap1 = eng.analyze()
+    snap2 = eng.analyze()
+    assert snap1 is snap2
+
+    eng.config = SimulationConfig(scenario_id="challenge", surge_pct=40.0)
+    snap3 = eng.analyze()
+    assert snap3 is not snap1
+
+    trf_id = snap3.transfers[0].id
+    snap4 = eng.apply_transfer_decision(trf_id, "approve")
+    assert snap4 is not snap3
+
+
+def test_transit_expiry_constraint_blocks_unfeasible_transfer():
+    facs, meds, batches, cons = get_challenge_dataset()
+    # Place Facility B far beyond ground corridor threshold (>450 km) and give short expiry
+    far_facs = [f.model_copy(update={"lat": 34.05, "lng": -118.24} if f.id == "fac-b" else {}) for f in facs]
+    eng = SupplyIntelligenceEngine("challenge", "Distance Constraint", far_facs, meds, batches, cons)
+    snap = eng.analyze()
+    long_haul = [t for t in snap.transfers if t.from_facility_id == "fac-b"]
+    assert len(long_haul) == 0
+
+
+def test_concurrent_engine_requests_thread_safety():
+    client.post("/api/reset?scenario=challenge")
+
+    def hit_endpoint(i: int) -> int:
+        if i % 3 == 0:
+            r = client.post("/api/advance-day", json={"days": 1})
+        elif i % 3 == 1:
+            r = client.get("/api/snapshot")
+        else:
+            r = client.get("/api/health")
+        return r.status_code
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        codes = list(pool.map(hit_endpoint, range(12)))
+    assert all(code == 200 for code in codes)
+
+    after = client.get("/api/snapshot").json()
+    assert after["workflow_metrics"]["current_day"] == 4
+    client.post("/api/reset?scenario=challenge")
+
+
+def test_mocked_live_shadow_qwen_copilot_memo_and_parser(monkeypatch):
+    client.post("/api/reset?scenario=challenge")
+    reset_shadow_backoff()
+    monkeypatch.setenv("SHADOW_API_BASE_URL", "https://mock-shadow.local/v1")
+    monkeypatch.setenv("SHADOW_API_MODEL", "shadow-qwen")
+    monkeypatch.setenv("SHADOW_API_KEY", "test-mock-token")
+
+    def fake_urlopen(req, timeout=8.0):
+        body = json.loads(req.data.decode("utf-8"))
+        user_msg = body["messages"][-1]["content"]
+        if "<clinical_dispatch>" in user_msg:
+            content = json.dumps(
+                [
+                    {
+                        "facility_code": "ICU-A",
+                        "facility_name": "ICU North",
+                        "medicine_name": "Epinephrine",
+                        "current_stock": 3,
+                        "daily_consumption": 1.5,
+                        "expiry_days": 30,
+                        "lead_time_days": 3,
+                        "unit_cost": 25.0,
+                        "cold_chain_required": False,
+                    },
+                    {
+                        "facility_code": "HUB-B",
+                        "facility_name": "Central Depot",
+                        "medicine_name": "Epinephrine",
+                        "current_stock": 95,
+                        "daily_consumption": 1.5,
+                        "expiry_days": 15,
+                        "lead_time_days": 3,
+                        "unit_cost": 25.0,
+                        "cold_chain_required": False,
+                    },
+                ]
+            )
+        else:
+            content = "• Live Shadow-Qwen verified FAC-B -> FAC-A 21u transfer for Medicine X saving $1,026.90."
+
+        resp = MagicMock()
+        resp.__enter__ = lambda s: s
+        resp.__exit__ = lambda s, *args: None
+        resp.read.return_value = json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
+        return resp
+
+    try:
+        monkeypatch.setattr("app.ai_copilot.urllib.request.urlopen", fake_urlopen)
+        snap = client.get("/api/snapshot").json()
+        trf_id = snap["transfers"][0]["id"]
+
+        cp = client.post("/api/ai/copilot", json={"question": "Summarize top transfer"}).json()
+        assert cp["mode"] == "shadow-qwen"
+        assert "FAC-B" in cp["answer"]
+
+        memo = client.post(f"/api/ai/transfers/{trf_id}/explain").json()
+        assert memo["mode"] == "shadow-qwen"
+        assert "Shadow-Qwen" in memo["brief"]
+
+        parsed = client.post(
+            "/api/ai/induce-text",
+            json={"raw_text": "ICU-A critically low, HUB-B holds surplus Epinephrine.", "induce_immediately": True},
+        ).json()
+        assert parsed["mode"] == "shadow-qwen"
+        assert len(parsed["parsed_rows"]) == 2
+        assert parsed["snapshot"]["scenario_id"] == "induced"
+    finally:
+        reset_shadow_backoff()
+        client.post("/api/reset?scenario=challenge")
+
+
+def test_fda_shortages_endpoint_returns_structured_context():
+    res = client.get("/api/fda-shortages")
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["source"] in ("openfda-live", "offline-reference")
+    assert len(payload["items"]) >= 3
+
 
 

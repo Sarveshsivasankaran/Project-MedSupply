@@ -14,11 +14,12 @@ export function WhatIfSimulatorBar({ config, facilities, soundEnabled, onChange 
     <section aria-label="What-If Crisis Simulator" className="bezel-outer">
       <div className="bezel-core p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-center">
         <div>
-          <label className="flex items-center gap-2 text-xs font-medium text-amber-200 mb-2">
-            <Flame size={15} weight="light" className="text-amber-400" />
+          <label htmlFor="whatif-surge-fac" className="flex items-center gap-2 text-xs font-medium text-amber-200 mb-2">
+            <Flame size={15} weight="light" className="text-amber-400" aria-hidden="true" />
             <span>Demand Surge Target</span>
           </label>
           <select
+            id="whatif-surge-fac"
             value={config.surge_facility_id ?? ""}
             onChange={(e) => onChange({ ...config, surge_facility_id: e.target.value || null })}
             className="w-full min-h-[38px] rounded-xl bg-[#0b0d13] border border-white/[0.09] px-3 text-xs text-zinc-100"
@@ -55,11 +56,12 @@ export function WhatIfSimulatorBar({ config, facilities, soundEnabled, onChange 
         />
 
         <div>
-          <label className="flex items-center gap-2 text-xs font-medium text-rose-200 mb-2">
-            <ShieldWarning size={15} weight="light" className="text-rose-400" />
+          <label htmlFor="whatif-blocked-fac" className="flex items-center gap-2 text-xs font-medium text-rose-200 mb-2">
+            <ShieldWarning size={15} weight="light" className="text-rose-400" aria-hidden="true" />
             <span>Route / Cold-Chain Blockage</span>
           </label>
           <select
+            id="whatif-blocked-fac"
             value={config.blocked_facility_id ?? ""}
             onChange={(e) => onChange({ ...config, blocked_facility_id: e.target.value || null })}
             className="w-full min-h-[38px] rounded-xl bg-[#0b0d13] border border-white/[0.09] px-3 text-xs text-zinc-100"

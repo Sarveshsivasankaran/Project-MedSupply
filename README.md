@@ -17,7 +17,8 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
-[![Pytest](https://img.shields.io/badge/Pytest-8%2F8%20Passing-22C55E)](#verification--tests)
+[![Pytest](https://img.shields.io/badge/Pytest-15%2F15%20Passing-22C55E)](#verification--tests)
+[![Vitest](https://img.shields.io/badge/Vitest-4%2F4%20Passing-6E9F18)](#verification--tests)
 [![AI](https://img.shields.io/badge/GenAI-Shadow--Qwen%20Copilot-2dd4bf)](#shadow-qwen-ai-integration)
 
 </div>
@@ -287,11 +288,16 @@ Open `http://127.0.0.1:5173`.
 
 ## Verification & Tests
 
-Run the full backend verification suite (covers HiGHS LP matching, FEFO expiry rescue, 17-day counterfactual twin, CSV induction, Shadow-Qwen AI endpoints, and secret-exposure checks):
+Run both verification suites (backend pytest: 15 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula sanitization, security headers, concurrency, and mocked Shadow-Qwen paths; frontend Vitest: 4 tests covering `LocalSupplyEngine` parity and CWE-1236 CSV escaping):
 
 ```bash
+# Backend suite (15 tests)
 cd backend
 python -m pytest -v
+
+# Frontend unit & security suite (4 tests)
+cd frontend
+npm test
 ```
 
 Build and type-check the frontend production bundle:

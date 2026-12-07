@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "@phosphor-icons/react";
 import type { Facility, Medicine } from "../types/supply";
+import { useModalA11y } from "../utils/useModalA11y";
 import { LiquidButton } from "./ui/animateui/LiquidButton";
 
 interface StockAdjustModalProps {
@@ -25,6 +26,7 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
   const [expiryDays, setExpiryDays] = useState("90");
   const [reason, setReason] = useState("Ward dispensing / audit update");
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useModalA11y<HTMLFormElement>(open, onClose);
 
   if (!open) return null;
 
@@ -56,11 +58,19 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
-      <form onSubmit={handleSubmit} className="relative z-10 w-full max-w-md bezel-outer shadow-2xl">
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <form
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stock-adjust-title"
+        onSubmit={handleSubmit}
+        className="relative z-10 w-full max-w-md bezel-outer shadow-2xl focus:outline-none"
+      >
         <div className="bezel-core p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-zinc-50">Update Facility Stock Ledger</h3>
+            <h3 id="stock-adjust-title" className="text-base font-semibold text-zinc-50">Update Facility Stock Ledger</h3>
             <button
               type="button"
               onClick={onClose}
@@ -72,8 +82,9 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-300">Facility</label>
+            <label htmlFor="adjust-fac-select" className="block text-xs font-medium text-zinc-300">Facility</label>
             <select
+              id="adjust-fac-select"
               value={activeFac}
               onChange={(e) => setFacilityId(e.target.value)}
               className="w-full min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.09] px-3 text-xs text-zinc-100"
@@ -87,8 +98,9 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-300">Medicine</label>
+            <label htmlFor="adjust-med-select" className="block text-xs font-medium text-zinc-300">Medicine</label>
             <select
+              id="adjust-med-select"
               value={activeMed}
               onChange={(e) => setMedicineId(e.target.value)}
               className="w-full min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.09] px-3 text-xs text-zinc-100"
@@ -104,6 +116,7 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={mode === "dispense"}
               onClick={() => setMode("dispense")}
               className={`min-h-[38px] rounded-xl text-xs font-medium border tactile-btn cursor-pointer ${
                 mode === "dispense"
@@ -115,6 +128,7 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
             </button>
             <button
               type="button"
+              aria-pressed={mode === "add"}
               onClick={() => setMode("add")}
               className={`min-h-[38px] rounded-xl text-xs font-medium border tactile-btn cursor-pointer ${
                 mode === "add"
@@ -128,8 +142,9 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-zinc-300">Quantity (units)</label>
+              <label htmlFor="adjust-units-input" className="block text-xs font-medium text-zinc-300">Quantity (units)</label>
               <input
+                id="adjust-units-input"
                 type="number"
                 min={1}
                 value={units}
@@ -139,8 +154,9 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
             </div>
             {mode === "add" && (
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-zinc-300">Shelf Life (days)</label>
+                <label htmlFor="adjust-expiry-input" className="block text-xs font-medium text-zinc-300">Shelf Life (days)</label>
                 <input
+                  id="adjust-expiry-input"
                   type="number"
                   min={1}
                   value={expiryDays}
@@ -152,8 +168,9 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-zinc-300">Reason / Reference</label>
+            <label htmlFor="adjust-reason-input" className="block text-xs font-medium text-zinc-300">Reason / Reference</label>
             <input
+              id="adjust-reason-input"
               type="text"
               value={reason}
               onChange={(e) => setReason(e.target.value)}

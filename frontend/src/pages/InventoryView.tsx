@@ -67,13 +67,13 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
                         <span>{m.name}</span>
                         {m.cold_chain_required && <Snowflake size={13} weight="light" className="text-teal-300" />}
                       </div>
-                      <p className="text-[10px] font-mono text-zinc-500">
+                      <p className="text-[10px] font-mono text-zinc-400">
                         {m.atc_code} • {m.category}
                       </p>
                     </td>
                     {snapshot.facilities.map((f) => {
                       const p = snapshot.predictions.find((x) => x.facility_id === f.id && x.medicine_id === m.id);
-                      if (!p) return <td key={f.id} className="py-3 px-3 text-right text-zinc-600">—</td>;
+                      if (!p) return <td key={f.id} className="py-3 px-3 text-right text-zinc-400">—</td>;
                       return (
                         <td key={f.id} className="py-3 px-3 text-right">
                           <button
@@ -110,8 +110,9 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label="Filter inventory by medicine or facility"
                 placeholder="Search medicine or facility..."
-                className="w-full min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.08] pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500"
+                className="w-full min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.08] pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-400"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">

@@ -215,11 +215,11 @@ export function WorkflowView({
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span className={st.done ? "text-teal-300" : "text-zinc-500"}>{st.num}</span>
+                    <span className={st.done ? "text-teal-300" : "text-zinc-400"}>{st.num}</span>
                     {st.done ? (
-                      <CheckCircle size={13} weight="fill" className="text-teal-400" />
+                      <CheckCircle size={13} weight="fill" className="text-teal-400" aria-hidden="true" />
                     ) : (
-                      <Clock size={13} weight="light" className="text-zinc-500" />
+                      <Clock size={13} weight="light" className="text-zinc-400" aria-hidden="true" />
                     )}
                   </div>
                   <div className="mt-2">
@@ -281,7 +281,7 @@ export function WorkflowView({
                   <span className="font-mono text-zinc-400">{snapshot.in_transit.length} logged</span>
                 </div>
                 {snapshot.in_transit.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">Authorize a transfer proposal to dispatch stock.</p>
+                  <p className="text-[11px] text-zinc-400">Authorize a transfer proposal to dispatch stock.</p>
                 ) : (
                   <div className="space-y-2 max-h-28 overflow-y-auto pr-1">
                     {snapshot.in_transit.slice(0, 3).map((s) => (
@@ -305,7 +305,7 @@ export function WorkflowView({
                   <span className="font-mono text-zinc-400">{snapshot.pending_orders.length} active</span>
                 </div>
                 {snapshot.pending_orders.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">Issue an EOQ Purchase Order to track supplier ETA.</p>
+                  <p className="text-[11px] text-zinc-400">Issue an EOQ Purchase Order to track supplier ETA.</p>
                 ) : (
                   <div className="space-y-2 max-h-28 overflow-y-auto pr-1">
                     {snapshot.pending_orders.slice(0, 3).map((o) => (
@@ -373,10 +373,10 @@ export function WorkflowView({
                 <span>Network Stock Trajectory (Simulated)</span>
                 <span className="flex items-center gap-3">
                   <span className="text-teal-300">● AI Managed</span>
-                  <span className="text-zinc-500">● Baseline</span>
+                  <span className="text-zinc-400">● Baseline</span>
                 </span>
               </div>
-              <svg viewBox="0 0 320 90" className="w-full h-24">
+              <svg viewBox="0 0 320 90" className="w-full h-24" role="img" aria-label="AI-managed versus unmitigated baseline stock trajectory chart">
                 <line x1="8" y1="80" x2="312" y2="80" stroke="rgba(255,255,255,0.08)" />
                 {tl.length > 1 ? (
                   <>
@@ -505,7 +505,7 @@ export function WorkflowView({
                   <Sparkle size={12} weight="light" /> AI Text Extractor
                 </button>
               </div>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-mono text-[10px] text-zinc-400">
                 {inductionMode === "ai-text" ? "shadow-qwen structured NLP -> HiGHS LP" : "RFC-4180 Schema -> HiGHS LP"}
               </span>
             </div>
@@ -549,7 +549,7 @@ export function WorkflowView({
                   onChange={(e) => setCsvText(e.target.value)}
                   rows={6}
                   aria-label="CSV telemetry data input"
-                  className="w-full rounded-xl bg-[#0b0d13] border border-white/[0.08] p-3 font-mono text-[11px] text-zinc-200 leading-relaxed focus:border-teal-400/40 outline-none"
+                  className="w-full rounded-xl bg-[#0b0d13] border border-white/[0.08] p-3 font-mono text-[11px] text-zinc-200 leading-relaxed focus:border-teal-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
                 />
               </>
             ) : (
@@ -592,13 +592,13 @@ export function WorkflowView({
                   rows={6}
                   aria-label="Unstructured clinical pharmacy dispatch note"
                   placeholder="Paste unstructured shift logs, pharmacy alerts, or ward stock messages..."
-                  className="w-full rounded-xl bg-[#0b0d13] border border-white/[0.08] p-3 font-mono text-[11px] text-zinc-200 leading-relaxed focus:border-teal-400/40 outline-none"
+                  className="w-full rounded-xl bg-[#0b0d13] border border-white/[0.08] p-3 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-400 leading-relaxed focus:border-teal-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
                 />
               </>
             )}
 
-            {induceError && <p className="text-xs text-rose-300">{induceError}</p>}
-            {aiExtractMeta && <p className="font-mono text-[11px] text-emerald-300">{aiExtractMeta}</p>}
+            {induceError && <p role="alert" className="text-xs text-rose-300">{induceError}</p>}
+            {aiExtractMeta && <p aria-live="polite" className="font-mono text-[11px] text-emerald-300">{aiExtractMeta}</p>}
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               {inductionMode === "csv" ? (
@@ -642,7 +642,7 @@ export function WorkflowView({
               </div>
 
               {snapshot.audit_log.length === 0 ? (
-                <div className="rounded-xl border border-white/[0.06] bg-[#0b0d13] p-6 text-center text-xs text-zinc-500">
+                <div className="rounded-xl border border-white/[0.06] bg-[#0b0d13] p-6 text-center text-xs text-zinc-400">
                   Step forward in time, authorize a transfer, or induce real CSV data to trace every automated decision here.
                 </div>
               ) : (

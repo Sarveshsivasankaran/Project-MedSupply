@@ -18,7 +18,7 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
             <Package size={16} weight="light" className="text-teal-300" />
             <h2 className="text-sm font-semibold tracking-tight text-zinc-100">FEFO Lot Watch</h2>
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">Earliest Expiry</span>
+          <span className="font-mono text-[11px] text-zinc-400">Earliest Expiry</span>
         </div>
 
         <div className="overflow-x-auto flex-1">
@@ -55,10 +55,19 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
                     className="hover:bg-white/[0.03] cursor-pointer transition-colors"
                   >
                     <td className="py-2.5 pr-2">
-                      <p className="font-medium text-zinc-100 truncate max-w-[130px]">
-                        {p.medicine_name.split("(")[0].trim()}
-                      </p>
-                      <p className="text-[10px] font-mono text-zinc-500">{p.facility_code}</p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onInspectPrediction(p);
+                        }}
+                        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70 rounded"
+                      >
+                        <p className="font-medium text-zinc-100 truncate max-w-[130px]">
+                          {p.medicine_name.split("(")[0].trim()}
+                        </p>
+                        <p className="text-[10px] font-mono text-zinc-400">{p.facility_code}</p>
+                      </button>
                     </td>
                     <td className="py-2.5 pr-2 text-right font-mono font-medium text-zinc-200 whitespace-nowrap">
                       {p.current_stock}u

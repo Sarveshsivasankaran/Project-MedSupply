@@ -31,7 +31,7 @@ export function SettingsView({ config, soundEnabled, onChange, onReset }: Settin
               soundEnabled={soundEnabled}
               onChange={(v) => onChange({ ...config, safety_buffer_days: v })}
             />
-            <p className="text-[11px] text-zinc-500 mt-1">
+            <p className="text-[11px] text-zinc-400 mt-1">
               Facilities falling below this runway trigger predictive stockout warnings and LP transfer demand.
             </p>
           </div>
@@ -47,7 +47,7 @@ export function SettingsView({ config, soundEnabled, onChange, onReset }: Settin
               soundEnabled={soundEnabled}
               onChange={(v) => onChange({ ...config, donor_min_buffer_days: v })}
             />
-            <p className="text-[11px] text-zinc-500 mt-1">
+            <p className="text-[11px] text-zinc-400 mt-1">
               Guarantees donor facilities never fall below this buffer after transferring surplus stock.
             </p>
           </div>

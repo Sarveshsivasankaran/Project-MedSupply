@@ -121,20 +121,20 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
 
                 <div className="pt-2.5 border-t border-white/[0.07] grid grid-cols-3 gap-2 text-[11px]">
                   <div>
-                    <p className="text-zinc-500">P10/P50/P90</p>
+                    <p className="text-zinc-400">P10/P50/P90</p>
                     <p className="font-mono font-semibold text-zinc-100">
                       {p.p10_days ?? "—"} / {p.p50_days ?? "—"} / {p.p90_days ?? "—"}d
                     </p>
                   </div>
                   <div>
-                    <p className="text-zinc-500">Burn / P80</p>
+                    <p className="text-zinc-400">Burn / P80</p>
                     <p className="font-mono text-zinc-200 inline-flex items-center gap-1">
                       {p.daily_burn_rate}/{p.p80_daily_burn}
-                      <TrendUp size={11} weight="light" className="text-teal-300" />
+                      <TrendUp size={11} weight="light" className="text-teal-300" aria-hidden="true" />
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-zinc-500">Stranded</p>
+                    <p className="text-zinc-400">Stranded</p>
                     <p className="font-mono text-amber-300 inline-flex items-center gap-1">
                       {p.stranded_expiry_units > 0 && <Warning size={11} weight="light" />}
                       {p.stranded_expiry_units}u

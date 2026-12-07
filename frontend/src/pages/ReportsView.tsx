@@ -144,7 +144,7 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
               <span>Action & Decision Audit Log</span>
             </div>
             {snapshot.audit_log.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-4">
+              <p className="text-xs text-zinc-400 py-4">
                 No transfers or purchase orders executed yet in this session. Authorize a recommendation to record it here.
               </p>
             ) : (
@@ -156,7 +156,7 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
                       <p className="text-[11px] text-zinc-400">{entry.details}</p>
                     </div>
                     <div className="text-right font-mono shrink-0">
-                      <p className="text-[10px] text-zinc-500">{entry.timestamp}</p>
+                      <p className="text-[10px] text-zinc-400">{entry.timestamp}</p>
                       {entry.value_impact > 0 && <p className="text-teal-300">${entry.value_impact.toLocaleString()}</p>}
                     </div>
                   </div>

@@ -16,6 +16,7 @@ from app.intelligence import (
     compute_criticality_safety_stock,
     compute_domino_risk,
     detect_cusum_anomaly,
+    haversine_km,
     run_monte_carlo_fefo,
 )
 from app.models import (
@@ -40,16 +41,6 @@ from app.models import (
     TransferProposal,
     WorkflowTwinMetrics,
 )
-
-
-def _haversine_km(f1: Facility, f2: Facility) -> float:
-    r = 6371.0
-    lat1, lon1, lat2, lon2 = map(math.radians, [f1.lat, f1.lng, f2.lat, f2.lng])
-    dlat = lat2 - lat1
-    dlon = lon2 - lon1
-    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    km = 2 * r * math.asin(math.sqrt(a))
-    return round(max(4.5, km * 1.32), 1)
 
 
 def _sim_date_str(day_offset: int) -> str:
@@ -158,6 +149,9 @@ class SupplyIntelligenceEngine:
         self.audit_log: list[AuditLogEntry] = []
         self.in_transit: list[InTransitShipment] = []
         self.pending_orders: list[PendingPurchaseOrder] = []
+        self._state_version = 0
+        self._cached_key: tuple[int, str] | None = None
+        self._cached_snapshot: DashboardSnapshot | None = None
 
         self.current_day = 0
         self.ai_stockout_events = 0
@@ -200,6 +194,10 @@ class SupplyIntelligenceEngine:
         return _holt_forecast(history, base_demand, surge_mult)
 
     def analyze(self) -> DashboardSnapshot:
+        cache_key = (self._state_version, self.config.model_dump_json())
+        if self._cached_key == cache_key and self._cached_snapshot is not None:
+            return self._cached_snapshot
+
         predictions: list[StockoutPrediction] = []
         pred_map: dict[tuple[str, str], StockoutPrediction] = {}
 
@@ -330,7 +328,7 @@ class SupplyIntelligenceEngine:
             timeline=self.timeline,
         )
 
-        return DashboardSnapshot(
+        snapshot = DashboardSnapshot(
             scenario_id=self.scenario_id,
             scenario_name=self.scenario_name,
             generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -349,6 +347,9 @@ class SupplyIntelligenceEngine:
             workflow_metrics=twin_metrics,
             induction_summary=self.induction_summary,
         )
+        self._cached_key = cache_key
+        self._cached_snapshot = snapshot
+        return snapshot
 
     def _optimize_redistribution(self, pred_map: dict[tuple[str, str], StockoutPrediction]) -> list[TransferProposal]:
         proposals: list[TransferProposal] = []
@@ -404,7 +405,12 @@ class SupplyIntelligenceEngine:
                         bounds.append((0, 0))
                         continue
                     r_fac = self.facilities[r_pred.facility_id]
-                    dist_km = _haversine_km(d_fac, r_fac)
+                    dist_km = haversine_km(d_fac, r_fac)
+                    transit_hours = max(0.8, dist_km / 42.0 + 0.6)
+                    if (transit_hours / 24.0) >= max(1, d_batch.expiry_days - 1) or dist_km > 450.0:
+                        c[idx] = 1e6
+                        bounds.append((0, 0))
+                        continue
                     transport_per_unit = (dist_km * 0.14) + (1.25 if med.cold_chain_required else 0.45)
                     urgency_reward = (25.0 if r_pred.status == "critical" else 14.0) + max(0.0, 12.0 - r_pred.days_to_stockout) * 1.5
                     expiry_reward = 16.0 if d_pred.stranded_expiry_units > 0 or d_batch.expiry_days <= 30 else 2.0
@@ -437,7 +443,7 @@ class SupplyIntelligenceEngine:
                     if qty < 5:
                         continue
                     r_fac = self.facilities[r_pred.facility_id]
-                    dist_km = _haversine_km(d_fac, r_fac)
+                    dist_km = haversine_km(d_fac, r_fac)
                     transit_hours = round(max(0.8, dist_km / 42.0 + 0.6), 1)
                     cold_ok = (not med.cold_chain_required) or (d_fac.cold_chain_capable and r_fac.cold_chain_capable)
                     transport_cost = round(qty * ((dist_km * 0.14) + (1.25 if med.cold_chain_required else 0.45)), 2)
@@ -755,6 +761,7 @@ class SupplyIntelligenceEngine:
                     details=f"{target.from_facility_code} → {target.to_facility_code}",
                 )
             )
+        self._state_version += 1
         return self.analyze()
 
     def apply_procurement_decision(self, po_id: str, decision: str) -> DashboardSnapshot:
@@ -792,6 +799,7 @@ class SupplyIntelligenceEngine:
             )
         else:
             self.po_decisions[po_id] = "dismissed"
+        self._state_version += 1
         return self.analyze()
 
     def adjust_stock(self, facility_id: str, medicine_id: str, delta_units: int, expiry_days: int, reason: str) -> DashboardSnapshot:
@@ -847,6 +855,7 @@ class SupplyIntelligenceEngine:
                 details=reason,
             )
         )
+        self._state_version += 1
         return self.analyze()
 
     def _consume_one_day(self, batch_pool: list[InventoryBatch], is_baseline: bool) -> tuple[int, float, int, float]:
@@ -1000,35 +1009,53 @@ class SupplyIntelligenceEngine:
                 )
             )
 
+        self._state_version += 1
         return self.analyze()
+
+
+_MAX_INDUCED_ROWS = 500
+
+
+def _sanitize_csv_text(text: str) -> str:
+    """Neutralize spreadsheet formula-injection prefixes (CWE-1236)."""
+    cleaned = text.strip()
+    while cleaned and cleaned[0] in ("=", "+", "-", "@", "\t", "\r"):
+        cleaned = cleaned[1:].lstrip()
+    return cleaned
 
 
 def _parse_csv_rows(csv_text: str) -> list[InduceRow]:
     reader = csv.DictReader(io.StringIO(csv_text.strip()))
     parsed: list[InduceRow] = []
-    for raw in reader:
+    for row_num, raw in enumerate(reader, start=1):
+        if len(parsed) >= _MAX_INDUCED_ROWS:
+            raise ValueError(f"CSV exceeds maximum supported limit of {_MAX_INDUCED_ROWS} telemetry rows.")
         norm = {str(k).strip().lower().replace(" ", "_"): (v.strip() if v else "") for k, v in raw.items() if k}
-        fac_code = norm.get("facility_code") or norm.get("facility") or norm.get("hospital")
-        med_name = norm.get("medicine_name") or norm.get("medicine") or norm.get("drug")
+        fac_code = _sanitize_csv_text(norm.get("facility_code") or norm.get("facility") or norm.get("hospital") or "")
+        med_name = _sanitize_csv_text(norm.get("medicine_name") or norm.get("medicine") or norm.get("drug") or "")
         if not fac_code or not med_name:
             continue
-        stock = int(float(norm.get("current_stock") or norm.get("stock") or norm.get("quantity") or 0))
-        burn = float(norm.get("daily_consumption") or norm.get("daily_burn") or norm.get("demand") or 1.5)
-        exp_days = int(float(norm.get("expiry_days") or norm.get("days_to_expiry") or 60))
-        lead = int(float(norm.get("lead_time_days") or norm.get("lead_time") or 4))
-        cost = float(norm.get("unit_cost") or norm.get("cost") or 22.0)
+        try:
+            stock = int(float(norm.get("current_stock") or norm.get("stock") or norm.get("quantity") or 0))
+            burn = float(norm.get("daily_consumption") or norm.get("daily_burn") or norm.get("demand") or 1.5)
+            exp_days = int(float(norm.get("expiry_days") or norm.get("days_to_expiry") or 60))
+            lead = int(float(norm.get("lead_time_days") or norm.get("lead_time") or 4))
+            cost = float(norm.get("unit_cost") or norm.get("cost") or 22.0)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"Malformed numeric value on CSV row {row_num}: {exc}") from exc
         cold_str = (norm.get("cold_chain_required") or norm.get("cold_chain") or "false").lower()
         cold = cold_str in ("true", "1", "yes", "cold", "2-8c")
+        fac_name_clean = _sanitize_csv_text(norm.get("facility_name") or "") or f"{fac_code.upper()} Clinical Center"
         parsed.append(
             InduceRow(
-                facility_code=fac_code.upper(),
-                facility_name=norm.get("facility_name") or f"{fac_code.upper()} Clinical Center",
-                medicine_name=med_name,
-                current_stock=max(0, stock),
-                daily_consumption=max(0.2, burn),
-                expiry_days=max(1, exp_days),
-                lead_time_days=max(1, lead),
-                unit_cost=max(1.0, cost),
+                facility_code=fac_code.upper()[:32],
+                facility_name=fac_name_clean[:120],
+                medicine_name=med_name[:120],
+                current_stock=max(0, min(1_000_000, stock)),
+                daily_consumption=max(0.2, min(100_000.0, burn)),
+                expiry_days=max(1, min(1095, exp_days)),
+                lead_time_days=max(1, min(30, lead)),
+                unit_cost=max(1.0, min(100_000.0, cost)),
                 cold_chain_required=cold,
             )
         )
@@ -1037,9 +1064,20 @@ def _parse_csv_rows(csv_text: str) -> list[InduceRow]:
 
 def build_engine_from_induced_data(req: InduceDataRequest) -> SupplyIntelligenceEngine:
     """Ingest real-world CSV or JSON telemetry rows and build a live optimization engine."""
-    rows = list(req.rows or [])
+    rows = [
+        r.model_copy(
+            update={
+                "facility_code": (_sanitize_csv_text(r.facility_code) or "FAC-IND").upper()[:32],
+                "facility_name": _sanitize_csv_text(r.facility_name or "") or None,
+                "medicine_name": (_sanitize_csv_text(r.medicine_name) or "Essential Medicine")[:120],
+            }
+        )
+        for r in (req.rows or [])
+    ]
     if req.csv_text and req.csv_text.strip():
         rows.extend(_parse_csv_rows(req.csv_text))
+    if len(rows) > _MAX_INDUCED_ROWS:
+        raise ValueError(f"Telemetry induction limited to {_MAX_INDUCED_ROWS} rows per batch.")
     if not rows:
         raise ValueError("No valid rows found. Include columns: facility_code, medicine_name, current_stock, daily_consumption, expiry_days")
 

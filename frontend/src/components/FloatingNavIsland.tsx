@@ -120,6 +120,7 @@ export function FloatingNavIsland({
                   <MotionHighlightItem key={item.id} value={item.id} asChild>
                     <button
                       type="button"
+                      aria-current={active ? "page" : undefined}
                       onClick={() => onSelect(item.id)}
                       className={cx(
                         "relative inline-flex items-center gap-1 2xl:gap-1.5 px-1.5 lg:px-2 2xl:px-3 py-1.5 rounded-full text-[11px] 2xl:text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0",
@@ -209,6 +210,7 @@ export function FloatingNavIsland({
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
+              aria-expanded={mobileOpen}
               aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
               className="md:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-zinc-100"
             >
@@ -254,6 +256,7 @@ export function FloatingNavIsland({
                     initial={{ opacity: 0, y: 18 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.04 * idx, duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                    aria-current={active ? "page" : undefined}
                     onClick={() => {
                       onSelect(item.id);
                       setMobileOpen(false);
@@ -279,7 +282,7 @@ export function FloatingNavIsland({
               })}
             </nav>
 
-            <p className="text-xs font-mono text-zinc-500 text-center">
+            <p className="text-xs font-mono text-zinc-400 text-center">
               Predict • Plan • Prevent — FEFO + SciPy HiGHS LP
             </p>
           </motion.div>

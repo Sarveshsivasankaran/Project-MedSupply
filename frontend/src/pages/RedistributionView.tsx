@@ -1,5 +1,6 @@
 import { ArrowRight, CheckCircle, DownloadSimple, Path, ShieldCheck, Snowflake, Truck } from "@phosphor-icons/react";
 import type { DashboardSnapshot, TransferProposal } from "../types/supply";
+import { downloadCsv } from "../utils/csvExport";
 import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 import { StatusDot } from "../components/ui/boardui/StatusDot";
 
@@ -11,20 +12,37 @@ interface RedistributionViewProps {
 
 export function RedistributionView({ snapshot, onDecision, onInspect }: RedistributionViewProps) {
   const exportManifest = () => {
-    const header = "TransferID,Medicine,From,To,Units,BatchID,ExpiryDays,DistanceKm,TransitHours,ExpiryRescued,ValueSaved,Status\n";
-    const body = snapshot.transfers
-      .map(
-        (t) =>
-          `${t.id},"${t.medicine_name}",${t.from_facility_code},${t.to_facility_code},${t.units},${t.batch_id},${t.batch_expiry_days},${t.distance_km},${t.transit_hours},${t.expiry_units_rescued},${t.value_saved},${t.status}`
-      )
-      .join("\n");
-    const blob = new Blob([header + body], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `medsupply-redistribution-${snapshot.scenario_id}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      `medsupply-redistribution-${snapshot.scenario_id}.csv`,
+      [
+        "TransferID",
+        "Medicine",
+        "From",
+        "To",
+        "Units",
+        "BatchID",
+        "ExpiryDays",
+        "DistanceKm",
+        "TransitHours",
+        "ExpiryRescued",
+        "ValueSaved",
+        "Status",
+      ],
+      snapshot.transfers.map((t) => [
+        t.id,
+        t.medicine_name,
+        t.from_facility_code,
+        t.to_facility_code,
+        t.units,
+        t.batch_id,
+        t.batch_expiry_days,
+        t.distance_km,
+        t.transit_hours,
+        t.expiry_units_rescued,
+        t.value_saved,
+        t.status,
+      ])
+    );
   };
 
   return (
@@ -151,7 +169,7 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
                         <CheckCircle size={15} weight="light" /> Approved
                       </span>
                     ) : t.status === "dismissed" ? (
-                      <span className="px-3 py-2 text-xs text-zinc-500">Dismissed</span>
+                      <span className="px-3 py-2 text-xs text-zinc-400">Dismissed</span>
                     ) : (
                       <LiquidButton variant="primary" showArrowPill onClick={() => onDecision(t.id, "approve")}>
                         Approve Transfer

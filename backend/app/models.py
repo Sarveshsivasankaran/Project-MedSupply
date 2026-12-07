@@ -303,11 +303,11 @@ class DashboardSnapshot(BaseModel):
 
 
 class StockAdjustRequest(BaseModel):
-    facility_id: str
-    medicine_id: str
-    delta_units: int
-    expiry_days: int = 90
-    reason: str = "Manual inventory adjustment"
+    facility_id: str = Field(..., min_length=1, max_length=64)
+    medicine_id: str = Field(..., min_length=1, max_length=64)
+    delta_units: int = Field(..., ge=-100_000, le=100_000)
+    expiry_days: int = Field(90, ge=1, le=1095)
+    reason: str = Field("Manual inventory adjustment", max_length=240)
 
 
 class ActionDecisionRequest(BaseModel):
@@ -319,21 +319,21 @@ class AdvanceDayRequest(BaseModel):
 
 
 class InduceRow(BaseModel):
-    facility_code: str
-    facility_name: Optional[str] = None
-    medicine_name: str
-    current_stock: int = Field(..., ge=0)
-    daily_consumption: float = Field(..., gt=0.0)
+    facility_code: str = Field(..., min_length=1, max_length=32)
+    facility_name: Optional[str] = Field(default=None, max_length=120)
+    medicine_name: str = Field(..., min_length=1, max_length=120)
+    current_stock: int = Field(..., ge=0, le=1_000_000)
+    daily_consumption: float = Field(..., gt=0.0, le=100_000.0)
     expiry_days: int = Field(60, ge=1, le=1095)
     lead_time_days: int = Field(4, ge=1, le=30)
-    unit_cost: float = Field(20.0, gt=0.0)
+    unit_cost: float = Field(20.0, gt=0.0, le=100_000.0)
     cold_chain_required: bool = False
 
 
 class InduceDataRequest(BaseModel):
-    dataset_name: str = "Induced Real-World Hospital Telemetry"
-    csv_text: Optional[str] = None
-    rows: Optional[list[InduceRow]] = None
+    dataset_name: str = Field("Induced Real-World Hospital Telemetry", min_length=1, max_length=120)
+    csv_text: Optional[str] = Field(default=None, max_length=250_000)
+    rows: Optional[list[InduceRow]] = Field(default=None, max_length=500)
 
 
 class AiCopilotRequest(BaseModel):
@@ -357,7 +357,7 @@ class AiTransferBriefResponse(BaseModel):
 
 class AiUnstructuredParseRequest(BaseModel):
     raw_text: str = Field(..., min_length=4, max_length=12000)
-    dataset_name: str = "AI-Extracted Clinical Supply Telemetry"
+    dataset_name: str = Field("AI-Extracted Clinical Supply Telemetry", min_length=1, max_length=120)
     induce_immediately: bool = True
 
 

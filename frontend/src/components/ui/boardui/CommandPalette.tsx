@@ -64,7 +64,7 @@ export function CommandPalette({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4">
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
         aria-modal="true"
@@ -73,14 +73,15 @@ export function CommandPalette({
       >
         <div className="bezel-core overflow-hidden">
           <div className="flex items-center gap-3 px-4 py-3 border-b border-white/[0.07]">
-            <MagnifyingGlass size={16} weight="light" className="text-zinc-400 shrink-0" />
+            <MagnifyingGlass size={16} weight="light" className="text-zinc-400 shrink-0" aria-hidden="true" />
             <input
               autoFocus
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search facilities, medicines, transfers, or views"
               placeholder="Jump to facility, medicine, transfer proposal, or view..."
-              className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
+              className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70 rounded-md px-1"
             />
             <button
               type="button"
@@ -95,7 +96,7 @@ export function CommandPalette({
           <div className="max-h-[55vh] overflow-y-auto p-2 space-y-3">
             {results.filteredNav.length > 0 && (
               <div>
-                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                   Navigation
                 </p>
                 {results.filteredNav.map((n) => (
@@ -109,7 +110,7 @@ export function CommandPalette({
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.06] text-left"
                   >
                     <span>{n.label}</span>
-                    <span className="font-mono text-[10px] text-zinc-500">{n.kind}</span>
+                    <span className="font-mono text-[10px] text-zinc-400">{n.kind}</span>
                   </button>
                 ))}
               </div>
@@ -117,7 +118,7 @@ export function CommandPalette({
 
             {results.filteredTransfers.length > 0 && (
               <div>
-                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                   Redistribution Proposals
                 </p>
                 {results.filteredTransfers.map((t) => (
@@ -144,7 +145,7 @@ export function CommandPalette({
 
             {results.filteredPreds.length > 0 && (
               <div>
-                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                <p className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                   Facility Inventory Lots
                 </p>
                 {results.filteredPreds.map((p) => (

@@ -97,7 +97,7 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
             <div key={`${p.facility_id}-${p.medicine_id}`} className="flex items-center gap-1.5 text-zinc-300">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: SERIES_COLORS[idx % SERIES_COLORS.length] }} />
               <span className="truncate max-w-[160px]">
-                {p.medicine_name.split("(")[0].trim()} <span className="font-mono text-zinc-500">({p.facility_code})</span>
+                {p.medicine_name.split("(")[0].trim()} <span className="font-mono text-zinc-400">({p.facility_code})</span>
               </span>
             </div>
           ))}
@@ -121,7 +121,7 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
               return (
                 <g key={t}>
                   <line x1={PAD.left} y1={y} x2={W - PAD.right} y2={y} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
-                  <text x={PAD.left - 8} y={y + 3} textAnchor="end" className="fill-zinc-500 text-[9px] font-mono">
+                  <text x={PAD.left - 8} y={y + 3} textAnchor="end" className="fill-zinc-400 text-[9px] font-mono">
                     {t}
                   </text>
                 </g>
@@ -129,7 +129,7 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
             })}
 
             {xTicks.map((d) => (
-              <text key={d} x={xPos(d)} y={H - 8} textAnchor="middle" className="fill-zinc-500 text-[9px] font-mono">
+              <text key={d} x={xPos(d)} y={H - 8} textAnchor="middle" className="fill-zinc-400 text-[9px] font-mono">
                 {d === 0 ? "Today" : `${d}d`}
               </text>
             ))}

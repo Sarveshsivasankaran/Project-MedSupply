@@ -106,7 +106,7 @@ export function BenchoTactileSlider({
           className="h-6 rounded-lg bg-teal-400/20 border-r-2 border-teal-400 transition-colors"
           style={{ width: `${Math.max(4, visualPct)}%` }}
         />
-        <span className="pointer-events-none absolute right-2.5 font-mono text-[10px] text-zinc-500">
+        <span className="pointer-events-none absolute right-2.5 font-mono text-[10px] text-zinc-400">
           drag
         </span>
       </div>

@@ -1,5 +1,6 @@
 import { X } from "@phosphor-icons/react";
 import type { StockoutPrediction } from "../types/supply";
+import { useModalA11y } from "../utils/useModalA11y";
 
 interface BatchInspectorModalProps {
   prediction: StockoutPrediction | null;
@@ -7,17 +8,25 @@ interface BatchInspectorModalProps {
 }
 
 export function BatchInspectorModal({ prediction, onClose }: BatchInspectorModalProps) {
+  const dialogRef = useModalA11y<HTMLDivElement>(Boolean(prediction), onClose);
   if (!prediction) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg bezel-outer shadow-2xl">
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="batch-inspector-title"
+        className="relative z-10 w-full max-w-lg bezel-outer shadow-2xl focus:outline-none"
+      >
         <div className="bezel-core p-6 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-mono text-[11px] text-teal-300">{prediction.facility_name}</p>
-              <h3 className="text-base font-semibold text-zinc-50 mt-0.5">{prediction.medicine_name}</h3>
+              <h3 id="batch-inspector-title" className="text-base font-semibold text-zinc-50 mt-0.5">{prediction.medicine_name}</h3>
             </div>
             <button
               type="button"
@@ -58,7 +67,7 @@ export function BatchInspectorModal({ prediction, onClose }: BatchInspectorModal
                   <div key={b.batch_id} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
                     <div>
                       <span className="font-mono font-medium text-zinc-100">#{i + 1} {b.batch_id}</span>
-                      <span className="text-zinc-500 ml-2 font-mono">{b.lot_number}</span>
+                      <span className="text-zinc-400 ml-2 font-mono">{b.lot_number}</span>
                     </div>
                     <div className="flex items-center gap-4 font-mono">
                       <span className="text-zinc-200">{b.quantity}u</span>

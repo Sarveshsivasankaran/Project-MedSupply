@@ -62,19 +62,19 @@ export function ProcurementView({ snapshot, onDecision }: ProcurementViewProps) 
 
                   <div className="grid grid-cols-4 gap-2 mt-3 rounded-xl border border-white/[0.07] bg-[#0b0d13] p-3 text-[11px]">
                     <div>
-                      <p className="text-zinc-500">On Hand</p>
+                      <p className="text-zinc-400">On Hand</p>
                       <p className="font-mono font-medium text-zinc-100">{po.current_stock}u</p>
                     </div>
                     <div>
-                      <p className="text-zinc-500">Inbound</p>
+                      <p className="text-zinc-400">Inbound</p>
                       <p className="font-mono font-medium text-emerald-300">+{po.inbound_transfer_units}u</p>
                     </div>
                     <div>
-                      <p className="text-zinc-500">ROP</p>
+                      <p className="text-zinc-400">ROP</p>
                       <p className="font-mono font-medium text-amber-300">{po.reorder_point}u</p>
                     </div>
                     <div>
-                      <p className="text-zinc-500">EOQ</p>
+                      <p className="text-zinc-400">EOQ</p>
                       <p className="font-mono font-medium text-teal-300">{po.eoq_units}u</p>
                     </div>
                   </div>
