@@ -1,0 +1,134 @@
+"""FastAPI application for Project MedSupply AI Intelligence Platform."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Literal
+import urllib.request
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.data_seed import get_challenge_dataset, get_regional_dataset
+from app.engine import SupplyIntelligenceEngine
+from app.models import (
+    ActionDecisionRequest,
+    DashboardSnapshot,
+    SimulationConfig,
+    StockAdjustRequest,
+)
+
+app = FastAPI(
+    title="Project MedSupply API",
+    description="AI-Powered Medicine Supply Intelligence, FEFO Expiry & LP Redistribution Engine",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def _create_engine(scenario_id: Literal["challenge", "regional"], config: SimulationConfig | None = None) -> SupplyIntelligenceEngine:
+    if scenario_id == "regional":
+        facs, meds, batches, cons = get_regional_dataset()
+        name = "Metro Regional Health Network (6 Facilities • 8 WHO EML Drugs)"
+    else:
+        facs, meds, batches, cons = get_challenge_dataset()
+        name = "Challenge Benchmark Network (Facilities A, B, C • Medicines X, Y, Z)"
+    cfg = config or SimulationConfig(scenario_id=scenario_id)
+    return SupplyIntelligenceEngine(scenario_id, name, facs, meds, batches, cons, cfg)
+
+
+_ENGINE: SupplyIntelligenceEngine = _create_engine("challenge")
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "engine": "scipy-highs-lp + holt-winters-fefo", "scenario": _ENGINE.scenario_id}
+
+
+@app.get("/api/snapshot", response_model=DashboardSnapshot)
+def get_snapshot(scenario: Literal["challenge", "regional"] | None = Query(default=None)) -> DashboardSnapshot:
+    global _ENGINE
+    if scenario and scenario != _ENGINE.scenario_id:
+        _ENGINE = _create_engine(scenario)
+    return _ENGINE.analyze()
+
+
+@app.post("/api/simulate", response_model=DashboardSnapshot)
+def update_simulation(config: SimulationConfig) -> DashboardSnapshot:
+    global _ENGINE
+    if config.scenario_id != _ENGINE.scenario_id:
+        _ENGINE = _create_engine(config.scenario_id, config)
+    else:
+        _ENGINE.config = config
+    return _ENGINE.analyze()
+
+
+@app.post("/api/reset", response_model=DashboardSnapshot)
+def reset_scenario(scenario: Literal["challenge", "regional"] = Query(default="challenge")) -> DashboardSnapshot:
+    global _ENGINE
+    _ENGINE = _create_engine(scenario)
+    return _ENGINE.analyze()
+
+
+@app.post("/api/transfers/{transfer_id}/decision", response_model=DashboardSnapshot)
+def decide_transfer(transfer_id: str, req: ActionDecisionRequest) -> DashboardSnapshot:
+    try:
+        return _ENGINE.apply_transfer_decision(transfer_id, req.decision)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/procurements/{po_id}/decision", response_model=DashboardSnapshot)
+def decide_procurement(po_id: str, req: ActionDecisionRequest) -> DashboardSnapshot:
+    try:
+        return _ENGINE.apply_procurement_decision(po_id, req.decision)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/inventory/adjust", response_model=DashboardSnapshot)
+def adjust_inventory(req: StockAdjustRequest) -> DashboardSnapshot:
+    try:
+        return _ENGINE.adjust_stock(
+            req.facility_id, req.medicine_id, req.delta_units, req.expiry_days, req.reason
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/fda-shortages")
+def get_fda_shortages_context() -> dict[str, object]:
+    """Optional live openFDA Drug Shortages feed with deterministic offline fallback."""
+    url = "https://api.fda.gov/drug/shortages.json?limit=5"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Project-MedSupply/1.0"})
+        with urllib.request.urlopen(req, timeout=3.5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            results = payload.get("results", [])
+            items = [
+                {
+                    "generic_name": item.get("generic_name", "Unknown"),
+                    "status": item.get("status", "Current"),
+                    "availability": item.get("availability", "Limited"),
+                    "therapeutic_category": ", ".join(item.get("therapeutic_category", [])[:2]) or "Essential Medicine",
+                    "updated": item.get("update_date", "2026"),
+                }
+                for item in results
+            ]
+            return {"source": "openfda-live", "items": items}
+    except Exception:
+        return {
+            "source": "offline-reference",
+            "items": [
+                {"generic_name": "Insulin Glargine", "status": "Regional Tightness", "availability": "Cold-chain allocation", "therapeutic_category": "Endocrinology", "updated": "WHO EML Reference"},
+                {"generic_name": "Ceftriaxone Sodium Injection", "status": "Active Monitoring", "availability": "Lead time 3-5 days", "therapeutic_category": "Anti-infective", "updated": "WHO EML Reference"},
+                {"generic_name": "Epinephrine 1mg/mL Ampoules", "status": "Critical Buffer", "availability": "Intermittent backorder", "therapeutic_category": "Emergency Care", "updated": "WHO EML Reference"},
+            ],
+        }

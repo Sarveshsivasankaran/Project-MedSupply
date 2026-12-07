@@ -1,0 +1,209 @@
+"""Pydantic domain models for Project MedSupply."""
+
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class Facility(BaseModel):
+    id: str
+    name: str
+    code: str
+    facility_type: str
+    region: str
+    lat: float
+    lng: float
+    map_x: float
+    map_y: float
+    cold_chain_capable: bool = True
+    capacity_units: int = 5000
+
+
+class Medicine(BaseModel):
+    id: str
+    name: str
+    generic_name: str
+    atc_code: str
+    category: str
+    unit: str = "units"
+    unit_cost: float
+    cold_chain_required: bool = False
+    criticality: Literal["vital", "essential", "necessary"] = "essential"
+    lead_time_days: int = 3
+    min_order_qty: int = 25
+    holding_cost_per_unit_day: float = 0.08
+
+
+class InventoryBatch(BaseModel):
+    batch_id: str
+    facility_id: str
+    medicine_id: str
+    quantity: int = Field(..., ge=0)
+    expiry_days: int
+    expiry_date: str
+    lot_number: str
+
+
+class ConsumptionProfile(BaseModel):
+    facility_id: str
+    medicine_id: str
+    daily_history: list[float]
+    base_daily_demand: float
+
+
+class SimulationConfig(BaseModel):
+    scenario_id: Literal["challenge", "regional"] = "challenge"
+    surge_facility_id: Optional[str] = None
+    surge_pct: float = Field(0.0, ge=0.0, le=200.0)
+    lead_time_delay_days: int = Field(0, ge=0, le=14)
+    safety_buffer_days: int = Field(7, ge=2, le=30)
+    expiry_warning_days: int = Field(30, ge=7, le=90)
+    donor_min_buffer_days: int = Field(10, ge=3, le=30)
+    blocked_facility_id: Optional[str] = None
+
+
+class ForecastPoint(BaseModel):
+    day: int
+    label: str
+    projected_stock: float
+    lower_bound: float
+    upper_bound: float
+    safety_threshold: float
+
+
+class StockoutPrediction(BaseModel):
+    facility_id: str
+    facility_name: str
+    facility_code: str
+    medicine_id: str
+    medicine_name: str
+    category: str
+    criticality: str
+    cold_chain_required: bool
+    unit_cost: float
+    current_stock: int
+    daily_burn_rate: float
+    burn_trend_pct: float
+    days_to_stockout: float
+    stockout_risk_pct: float
+    status: Literal["critical", "warning", "healthy"]
+    earliest_expiry_days: int
+    earliest_expiry_date: str
+    expiring_soon_units: int
+    stranded_expiry_units: int
+    batches: list[InventoryBatch]
+    forecast_series: list[ForecastPoint]
+
+
+class TransferProposal(BaseModel):
+    id: str
+    medicine_id: str
+    medicine_name: str
+    from_facility_id: str
+    from_facility_name: str
+    from_facility_code: str
+    to_facility_id: str
+    to_facility_name: str
+    to_facility_code: str
+    units: int
+    batch_id: str
+    batch_expiry_days: int
+    distance_km: float
+    transit_hours: float
+    cold_chain_verified: bool
+    transport_cost: float
+    expiry_units_rescued: int
+    value_saved: float
+    recipient_stock_before: int
+    recipient_days_before: float
+    recipient_days_after: float
+    donor_stock_before: int
+    donor_days_after: float
+    priority: Literal["critical", "high", "moderate"]
+    rationale: str
+    counterfactual: str
+    status: Literal["recommended", "approved", "dismissed"] = "recommended"
+
+
+class ProcurementRecommendation(BaseModel):
+    id: str
+    medicine_id: str
+    medicine_name: str
+    facility_id: str
+    facility_name: str
+    current_stock: int
+    inbound_transfer_units: int
+    daily_demand: float
+    reorder_point: int
+    eoq_units: int
+    recommended_order_units: int
+    lead_time_days: int
+    estimated_cost: float
+    urgency: Literal["immediate", "scheduled", "monitor"]
+    rationale: str
+    status: Literal["recommended", "ordered", "dismissed"] = "recommended"
+
+
+class AiDecisionBrief(BaseModel):
+    id: str
+    severity: Literal["critical", "warning", "info", "opportunity"]
+    category: Literal["stockout", "redistribution", "expiry", "procurement"]
+    title: str
+    summary: str
+    affected_facilities: list[str]
+    root_cause: str
+    recommended_action: str
+    impact_metric: str
+    target_id: Optional[str] = None
+
+
+class AuditLogEntry(BaseModel):
+    id: str
+    timestamp: str
+    action_type: Literal["transfer_approved", "transfer_dismissed", "po_placed", "stock_adjusted", "simulation_updated"]
+    title: str
+    details: str
+    value_impact: float = 0.0
+
+
+class ImpactSummary(BaseModel):
+    total_medicines_tracked: int
+    total_facilities: int
+    at_risk_stockout_count: int
+    expiring_soon_count: int
+    suggested_transfers_count: int
+    pending_procurement_count: int
+    stockout_risk_reduction_pct: float
+    waste_reduction_pct: float
+    patient_coverage_pct: float
+    total_value_saved: float
+    units_rescued_from_expiry: int
+    total_inventory_units: int
+
+
+class DashboardSnapshot(BaseModel):
+    scenario_id: str
+    scenario_name: str
+    generated_at: str
+    config: SimulationConfig
+    facilities: list[Facility]
+    medicines: list[Medicine]
+    predictions: list[StockoutPrediction]
+    transfers: list[TransferProposal]
+    procurements: list[ProcurementRecommendation]
+    ai_briefs: list[AiDecisionBrief]
+    impact: ImpactSummary
+    audit_log: list[AuditLogEntry]
+
+
+class StockAdjustRequest(BaseModel):
+    facility_id: str
+    medicine_id: str
+    delta_units: int
+    expiry_days: int = 90
+    reason: str = "Manual inventory adjustment"
+
+
+class ActionDecisionRequest(BaseModel):
+    decision: Literal["approve", "dismiss"]

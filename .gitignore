@@ -1,0 +1,17 @@
+# Dependencies & Build Artifacts (keep repo strictly < 10 MB)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.tastegate/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local
