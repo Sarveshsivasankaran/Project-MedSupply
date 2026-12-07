@@ -52,12 +52,7 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
     <div className="space-y-4">
       <div className="bezel-outer">
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">AI Decision Intelligence & Executive Audit</h2>
-            <p className="text-xs text-zinc-400">
-              Explainable root-cause reasoning, openFDA shortage context, and immutable execution ledger.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-zinc-100">Decision Intelligence &amp; Audit</h2>
           <div className="flex flex-wrap items-center gap-2">
             {onOpenCopilot && (
               <LiquidButton variant="primary" onClick={onOpenCopilot}>
@@ -85,9 +80,9 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Brain size={16} weight="light" className="text-teal-300" />
-              <span>Shortage Fingerprints & SIS Domino Contagion Diagnostic</span>
+              <span>Shortage Fingerprints &amp; Domino Risk</span>
             </div>
-            <span className="font-mono text-[11px] text-zinc-400">CUSUM + 200-Path MC FEFO</span>
+            <span className="font-mono text-[11px] text-zinc-400">200-Path MC FEFO</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -158,9 +153,7 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
               <span>Action & Decision Audit Log</span>
             </div>
             {snapshot.audit_log.length === 0 ? (
-              <p className="text-xs text-zinc-400 py-4">
-                No transfers or purchase orders executed yet in this session. Authorize a recommendation to record it here.
-              </p>
+              <p className="text-xs text-zinc-400 py-4">No session actions recorded yet.</p>
             ) : (
               <div className="space-y-2">
                 {snapshot.audit_log.map((entry) => (

@@ -474,14 +474,10 @@ export function App() {
           )}
         </Suspense>
 
-        <footer className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-8 pb-2">
-          <div className="rounded-2xl border border-white/[0.06] bg-[#0d1016]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-            <span className="font-mono">
-              Project MedSupply • {snapshot.facilities.length} facilities · {snapshot.medicines.length} SKUs · Decision-support simulation (pharmacist sign-off required)
-            </span>
-            <span className="font-mono">
-              Shortcuts: <strong className="text-zinc-200">Ctrl+K</strong> Command Palette · <strong className="text-zinc-200">Esc</strong> Close Dialogs
-            </span>
+        <footer className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-6">
+          <div className="border-t border-white/[0.06] pt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
+            <span>MedSupply · {snapshot.facilities.length} facilities · {snapshot.medicines.length} SKUs</span>
+            <span>Ctrl+K Search · Esc Close</span>
           </div>
         </footer>
 

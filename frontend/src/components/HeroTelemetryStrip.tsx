@@ -46,10 +46,10 @@ export function HeroTelemetryStrip({
             <DecryptedText
               text={
                 scenarioId === "challenge"
-                  ? "NET-3X3 // FAC-A·B·C"
+                  ? "NET-3X3"
                   : scenarioId === "regional"
-                  ? "NET-6X8 // WHO-EML"
-                  : "NET-LIVE // INDUCED-CSV"
+                  ? "NET-6X8"
+                  : "INDUCED"
               }
               animateOn="view"
               speed={35}
@@ -57,14 +57,9 @@ export function HeroTelemetryStrip({
           </span>
         </div>
 
-        <div>
-          <h1 className="text-2xl sm:text-3xl lg:text-[2.15rem] font-semibold tracking-tight text-zinc-50 leading-[1.12]">
-            Preventing Essential Medicine Stockouts Before They Happen
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1.5 max-w-[60ch] leading-relaxed">
-            Real-time shortage prediction, stranded-expiry detection, and optimal inter-facility redistribution.
-          </p>
-        </div>
+        <h1 className="text-2xl sm:text-3xl lg:text-[2.1rem] font-semibold tracking-tight text-zinc-50 leading-[1.12]">
+          Prevent Essential Medicine Stockouts
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <SegmentedControl

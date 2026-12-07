@@ -160,7 +160,7 @@ export function AiCopilotModal({
                     {aiHealth?.ai_model ?? "shadow-qwen"}
                   </span>
                   <span className="text-zinc-400">
-                    Grounded in {snapshot.facilities.length} facilities • Day {snapshot.workflow_metrics.current_day} • Context: {activeTab}
+                    {snapshot.facilities.length} facilities · Day {snapshot.workflow_metrics.current_day} · {activeTab}
                   </span>
                 </div>
               </div>
@@ -178,16 +178,12 @@ export function AiCopilotModal({
             <div ref={scrollRef} aria-live="polite" className="flex-1 overflow-y-auto py-4 space-y-3 pr-1">
               {turns.length === 0 ? (
                 <div className="bezel-outer">
-                  <div className="bezel-core p-4 space-y-3">
+                  <div className="bezel-core p-4 space-y-2.5">
                     <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
-                      <Cpu size={15} weight="light" className="text-teal-300" />
-                      <span>Telemetry-Grounded Reasoning Engine</span>
+                      <Cpu size={14} weight="light" className="text-teal-300" aria-hidden="true" />
+                      <span>Suggested Queries</span>
                     </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Every answer is anchored in live Holt-Winters forecasts, 200-path Monte Carlo FEFO quantiles,
-                      Domino Contagion scores, SciPy HiGHS transfers, and dual-variance EOQ orders—with automatic offline deterministic fallback if your tailnet is disconnected.
-                    </p>
-                    <div className="grid grid-cols-1 gap-2 pt-1">
+                    <div className="grid grid-cols-1 gap-2">
                       {quickPrompts.map((p) => (
                         <button
                           key={p}
@@ -279,7 +275,7 @@ export function AiCopilotModal({
                           )}
                           {turn.fallbackReason && turn.mode === "grounded-fallback" && (
                             <p className="text-[10px] font-mono text-zinc-400 border-t border-white/[0.06] pt-2">
-                              Offline fallback active ({turn.fallbackReason})
+                              Offline grounded synthesis
                             </p>
                           )}
                         </div>

@@ -185,20 +185,13 @@ export function WorkflowView({
         <div className="lg:col-span-7 bezel-outer">
           <div className="bezel-core h-full p-5 flex flex-col justify-between gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <StatusDot tone="teal" pulse />
-                  <h2 className="text-sm font-semibold text-zinc-100">
-                    Closed-Loop Decision & Simulation Workflow
-                  </h2>
-                </div>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Step time forward to observe FEFO consumption, transfer deliveries, PO arrivals, and prevented stockouts.
-                </p>
+              <div className="flex items-center gap-2">
+                <StatusDot tone="teal" pulse />
+                <h2 className="text-sm font-semibold text-zinc-100">Closed-Loop Workflow</h2>
               </div>
               <LiquidButton variant="primary" showArrowPill onClick={onRunGuidedAutopilot}>
                 <span className="inline-flex items-center gap-1.5">
-                  <RocketLaunch size={13} weight="light" /> Auto-Mitigate & Sim 14d
+                  <RocketLaunch size={13} weight="light" /> Auto-Mitigate &amp; Sim 14d
                 </span>
               </LiquidButton>
             </div>
@@ -334,10 +327,7 @@ export function WorkflowView({
             className="h-full p-5 flex flex-col justify-between gap-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-100">Digital Twin Counterfactual Proof</h2>
-                <p className="text-[11px] text-zinc-400">Live comparison: AI-Managed vs Unmitigated Baseline</p>
-              </div>
+              <h2 className="text-sm font-semibold text-zinc-100">Digital Twin Proof</h2>
               <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-[#0b0d13] border border-white/[0.08] text-teal-300">
                 Day {wm.current_day}
               </span>
@@ -441,16 +431,9 @@ export function WorkflowView({
         <div className="lg:col-span-7 bezel-outer">
           <div className="bezel-core p-5 space-y-4 h-full">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Database size={16} weight="light" className="text-teal-300" />
-                  <h2 className="text-sm font-semibold text-zinc-100">
-                    Real-World Telemetry Induction Workbench
-                  </h2>
-                </div>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Upload or edit CSV hospital stock records to prove the full AI pipeline runs identically when real data is induced.
-                </p>
+              <div className="flex items-center gap-2">
+                <Database size={16} weight="light" className="text-teal-300" />
+                <h2 className="text-sm font-semibold text-zinc-100">Telemetry Induction</h2>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -506,7 +489,7 @@ export function WorkflowView({
                 </button>
               </div>
               <span className="font-mono text-[10px] text-zinc-400">
-                {inductionMode === "ai-text" ? "shadow-qwen structured NLP -> HiGHS LP" : "RFC-4180 Schema -> HiGHS LP"}
+                {inductionMode === "ai-text" ? "Shadow-Qwen Extractor" : "CSV Schema"}
               </span>
             </div>
 
@@ -603,25 +586,23 @@ export function WorkflowView({
             <div className="flex flex-wrap items-center justify-between gap-3">
               {inductionMode === "csv" ? (
                 <span className="font-mono text-[11px] text-zinc-400">
-                  Schema validated: <strong className="text-teal-300">{parsedPreview.length}</strong> records ready across{" "}
-                  <strong className="text-zinc-200">
-                    {new Set(parsedPreview.map((r) => r.facility_code)).size}
-                  </strong>{" "}
+                  <strong className="text-teal-300">{parsedPreview.length}</strong> rows ·{" "}
+                  <strong className="text-zinc-200">{new Set(parsedPreview.map((r) => r.facility_code)).size}</strong>{" "}
                   facilities
                 </span>
               ) : (
                 <span className="font-mono text-[11px] text-zinc-400">
-                  Unstructured lines ready: <strong className="text-teal-300">{rawNoteText.split(/\r?\n/).filter((l) => l.trim()).length}</strong> clinical notes
+                  <strong className="text-teal-300">{rawNoteText.split(/\r?\n/).filter((l) => l.trim()).length}</strong> lines
                 </span>
               )}
               <LiquidButton variant="primary" showArrowPill disabled={inducing} onClick={handleInduceSubmit}>
                 {inducing
                   ? inductionMode === "ai-text"
-                    ? "Extracting via AI..."
-                    : "Inducing Telemetry..."
+                    ? "Extracting..."
+                    : "Inducing..."
                   : inductionMode === "ai-text"
-                    ? "Extract & Induce via AI"
-                    : "Induce Into AI Engine"}
+                    ? "Extract & Induce"
+                    : "Induce Data"}
               </LiquidButton>
             </div>
           </div>
@@ -632,7 +613,7 @@ export function WorkflowView({
           <div className="bezel-core p-5 space-y-3 h-full flex flex-col justify-between">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-zinc-100">Live Simulation & Audit Stream</h2>
+                <h2 className="text-sm font-semibold text-zinc-100">Audit Stream</h2>
                 <ThinkingLoader
                   phases={["Validating Schema", "Solving LP Flow", "Simulating FEFO"]}
                   done={!inducing}
@@ -643,7 +624,7 @@ export function WorkflowView({
 
               {snapshot.audit_log.length === 0 ? (
                 <div className="rounded-xl border border-white/[0.06] bg-[#0b0d13] p-6 text-center text-xs text-zinc-400">
-                  Step forward in time, authorize a transfer, or induce real CSV data to trace every automated decision here.
+                  No simulation actions recorded yet.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">

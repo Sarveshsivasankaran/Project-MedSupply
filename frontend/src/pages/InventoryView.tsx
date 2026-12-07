@@ -38,10 +38,7 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
       <div className="bezel-outer">
         <div className="bezel-core p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-sm font-semibold text-zinc-100">Cross-Facility Stock Visibility Matrix</h2>
-              <p className="text-xs text-zinc-400">Live lot-aggregated balances across all connected facilities.</p>
-            </div>
+            <h2 className="text-sm font-semibold text-zinc-100">Facility Stock Matrix</h2>
             <LiquidButton variant="primary" showArrowPill onClick={onOpenAdjust}>
               Adjust / Receive Stock
             </LiquidButton>

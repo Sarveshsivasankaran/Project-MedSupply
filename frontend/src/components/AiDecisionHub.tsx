@@ -31,7 +31,7 @@ export function AiDecisionHub({
       opts.push({
         id: `trf:${leadTransfer.id}`,
         label: `Transfer ${leadTransfer.units}u (${leadTransfer.from_facility_code} → ${leadTransfer.to_facility_code})`,
-        reason: leadTransfer.rationale,
+        reason: `${leadTransfer.to_facility_code} runs out in ${leadTransfer.recipient_days_before}d; FEFO Batch ${leadTransfer.batch_id} rescues ${leadTransfer.expiry_units_rescued} expiring units.`,
         signal: leadTransfer.priority === "critical" ? 3 : 2,
       });
     }
@@ -39,7 +39,7 @@ export function AiDecisionHub({
       opts.push({
         id: `po:${pendingPO.id}`,
         label: `Order ${pendingPO.recommended_order_units}u (${pendingPO.id})`,
-        reason: pendingPO.rationale,
+        reason: `${pendingPO.facility_name} below ROP (${pendingPO.reorder_point}u) • Lead ${pendingPO.lead_time_days}d`,
         signal: pendingPO.urgency === "immediate" ? 3 : 2,
       });
     }
@@ -75,10 +75,7 @@ export function AiDecisionHub({
     <div className="bezel-outer h-full">
       <div className="bezel-core h-full p-4 flex flex-col justify-between gap-3">
         <div className="flex items-center justify-between gap-2 px-1">
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight text-zinc-100">AI Decision Gate</h2>
-            <p className="text-[11px] text-zinc-400">Human-in-the-loop authorization</p>
-          </div>
+          <h2 className="text-sm font-semibold tracking-tight text-zinc-100">AI Decision Gate</h2>
           <LiquidButton variant="ghost" showArrowPill onClick={() => onNavigate("redistribution")} className="min-h-[32px] h-8 text-[11px]">
             All Plans
           </LiquidButton>

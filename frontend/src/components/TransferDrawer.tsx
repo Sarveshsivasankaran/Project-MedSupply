@@ -167,7 +167,7 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
                         {aiBrief.brief}
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400">
-                        {aiBrief.model} • {aiBrief.mode}
+                        {aiBrief.model}
                       </p>
                     </div>
                   )}

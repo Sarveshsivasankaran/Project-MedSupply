@@ -13,14 +13,7 @@ export function ProcurementView({ snapshot, onDecision }: ProcurementViewProps) 
     <div className="space-y-4">
       <div className="bezel-outer">
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">
-              Intelligent Procurement Planning (Dual-Variance Safety Stock + EOQ)
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Accounts for inbound transfers, demand & lead-time volatility (σ_D, σ_LT), and criticality service targets (99% Vital / 95% Essential).
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-zinc-100">Procurement Planning</h2>
           <span className="font-mono text-xs px-3 py-1.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
             Pending POs: {snapshot.impact.pending_procurement_count}
           </span>

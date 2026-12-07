@@ -49,14 +49,7 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
     <div className="space-y-4">
       <div className="bezel-outer">
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">
-              Smart Resource Redistribution (P80-Safe LP + Multi-Stop Route Chaining)
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Matches surplus & near-expiry FEFO batches with predicted shortage nodes subject to P80 stress donor reserves & cold-chain constraints.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-zinc-100">Resource Redistribution</h2>
           <LiquidButton variant="ghost" onClick={exportManifest}>
             <span className="inline-flex items-center gap-1.5">
               <DownloadSimple size={14} weight="light" /> Export CSV Manifest
@@ -71,7 +64,7 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
           <div className="bezel-core p-5 space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
               <Path size={15} weight="light" className="text-teal-300" />
-              <span>Consolidated Multi-Stop Courier Chains</span>
+              <span>Consolidated Routes</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {snapshot.consolidated_routes.map((route) => (

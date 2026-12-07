@@ -23,16 +23,11 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
     <div className="space-y-4">
       <div className="bezel-outer">
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">
-              Monte Carlo FEFO Forecasts & Shortage Fingerprints
-            </h2>
-            <p className="text-xs text-zinc-400">
-              200-path paired Monte Carlo FEFO simulation (P10/P50/P90 quantiles), CUSUM anomaly detection, and Domino Contagion scores.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-zinc-100">
+            Stockout &amp; Expiry Forecasts
+          </h2>
           <span className="font-mono text-xs px-3 py-1.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
-            Safety Horizon: {snapshot.config.safety_buffer_days}d • 200 Paths
+            {snapshot.config.safety_buffer_days}d Horizon · 200 Paths
           </span>
         </div>
       </div>
