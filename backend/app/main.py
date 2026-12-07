@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+import sys
 import threading
 import time
 from typing import Literal
 import urllib.request
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+
+_BACKEND_ROOT = str(Path(__file__).resolve().parent.parent)
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
 
 from app.ai_copilot import (
     answer_supply_copilot,
@@ -41,11 +47,17 @@ app = FastAPI(
     version="1.1.0",
 )
 
+_VERCEL_ORIGINS = [
+    f"https://{host}"
+    for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL")
+    if (host := os.getenv(env_key, "").strip())
+]
 _DEFAULT_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
     "http://127.0.0.1:4173",
     "http://localhost:4173",
+    *_VERCEL_ORIGINS,
 ]
 _ENV_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
 
