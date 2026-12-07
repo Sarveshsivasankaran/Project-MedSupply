@@ -10,9 +10,18 @@ from typing import Optional
 import numpy as np
 from scipy.optimize import linprog
 
+from app.intelligence import (
+    chain_consolidated_routes,
+    classify_shortage_fingerprint,
+    compute_criticality_safety_stock,
+    compute_domino_risk,
+    detect_cusum_anomaly,
+    run_monte_carlo_fefo,
+)
 from app.models import (
     AiDecisionBrief,
     AuditLogEntry,
+    ConsolidatedRoute,
     ConsumptionProfile,
     DailyTimelinePoint,
     DashboardSnapshot,
@@ -227,6 +236,16 @@ class SupplyIntelligenceEngine:
                 exp_soon, stranded, earliest_days, earliest_date = _compute_fefo_stranded(
                     fac_batches, daily_burn, self.config.expiry_warning_days
                 )
+                profile_hist = profile.daily_history if profile else [daily_burn] * 14
+                surge_mult = 1.0 + (self.config.surge_pct / 100.0 if self.config.surge_facility_id in (None, "", fid) else 0.0)
+                mc = run_monte_carlo_fefo(
+                    f"{fid}|{mid}|d{self.current_day}",
+                    profile_hist,
+                    fac_batches,
+                    daily_burn,
+                    surge_mult,
+                )
+                cusum_flag, cusum_score = detect_cusum_anomaly(profile_hist, surge_mult)
 
                 pred = StockoutPrediction(
                     facility_id=fid,
@@ -250,11 +269,43 @@ class SupplyIntelligenceEngine:
                     stranded_expiry_units=stranded,
                     batches=fac_batches,
                     forecast_series=_build_forecast_series(current_stock, daily_burn, std_dev, self.config.safety_buffer_days, self.current_day),
+                    mc_prob_7d=mc["mc_prob_7d"],
+                    mc_prob_14d=mc["mc_prob_14d"],
+                    p10_days=mc["p10_days"],
+                    p50_days=mc["p50_days"],
+                    p90_days=mc["p90_days"],
+                    p80_daily_burn=mc["p80_daily"],
+                    cusum_anomaly=cusum_flag,
+                    cusum_score=cusum_score,
                 )
                 predictions.append(pred)
                 pred_map[(fid, mid)] = pred
 
+        # Enrich predictions with Shortage Fingerprinting & SIS Domino Contagion Index
+        min_days_by_fac: dict[str, float] = {}
+        for p in predictions:
+            cur_min = min_days_by_fac.get(p.facility_id, 99.0)
+            min_days_by_fac[p.facility_id] = min(cur_min, p.days_to_stockout)
+        domino_map = compute_domino_risk(list(self.facilities.values()), min_days_by_fac, self.config.blocked_facility_id)
+
+        for p in predictions:
+            peer_trends = [x.burn_trend_pct for x in predictions if x.medicine_id == p.medicine_id and x.facility_id != p.facility_id]
+            arch, arch_reason = classify_shortage_fingerprint(
+                p.status,
+                p.burn_trend_pct,
+                p.cusum_anomaly,
+                peer_trends,
+                self.config.lead_time_delay_days,
+                p.stranded_expiry_units,
+            )
+            p.shortage_archetype = arch
+            p.archetype_rationale = arch_reason
+            d_score, d_tier = domino_map.get(p.facility_id, (0.0, "Isolated"))
+            p.domino_risk_score = d_score
+            p.domino_tier = d_tier
+
         transfers = self._optimize_redistribution(pred_map)
+        consolidated_routes = chain_consolidated_routes(transfers, self.facilities)
         procurements = self._plan_procurement(pred_map, transfers)
         ai_briefs = self._generate_ai_briefs(predictions, transfers, procurements)
         impact = self._compute_impact(predictions, transfers, procurements)
@@ -288,6 +339,7 @@ class SupplyIntelligenceEngine:
             medicines=list(self.medicines.values()),
             predictions=predictions,
             transfers=transfers,
+            consolidated_routes=consolidated_routes,
             procurements=procurements,
             ai_briefs=ai_briefs,
             impact=impact,
@@ -314,7 +366,9 @@ class SupplyIntelligenceEngine:
                 if not pred:
                     continue
 
-                min_keep = math.ceil(pred.daily_burn_rate * self.config.donor_min_buffer_days)
+                # P80 Stress-Tested Donor Reserve Check (inspired by ShelfWatch planner.py)
+                p80_rate = max(pred.daily_burn_rate, pred.p80_daily_burn)
+                min_keep = math.ceil(p80_rate * self.config.donor_min_buffer_days)
                 surplus_cap = max(0, pred.current_stock - min_keep)
                 if surplus_cap >= 8 and pred.batches:
                     viable_batches = [b for b in pred.batches if b.expiry_days >= 6 and b.quantity > 0]
@@ -439,6 +493,7 @@ class SupplyIntelligenceEngine:
                             recipient_days_after=r_days_after,
                             donor_stock_before=d_pred.current_stock,
                             donor_days_after=d_days_after,
+                            p80_donor_safe=(d_pred.current_stock - qty) >= math.ceil(max(d_pred.daily_burn_rate, d_pred.p80_daily_burn) * self.config.donor_min_buffer_days),
                             priority=priority,
                             rationale=rationale,
                             counterfactual=counterfactual,
@@ -472,9 +527,10 @@ class SupplyIntelligenceEngine:
             effective_stock = pred.current_stock + inbound
             eff_lead = med.lead_time_days + self.config.lead_time_delay_days
 
-            sigma_daily = max(0.25, pred.daily_burn_rate * 0.18)
-            safety_stock = math.ceil(1.65 * sigma_daily * math.sqrt(eff_lead) + pred.daily_burn_rate * 4)
-            rop = math.ceil(pred.daily_burn_rate * eff_lead + safety_stock)
+            # Dual-Variance Criticality Safety Stock (SS = Z * sqrt(LT*sigma_D^2 + D^2*sigma_LT^2))
+            safety_stock, svc_pct, rop = compute_criticality_safety_stock(
+                pred.daily_burn_rate, eff_lead, med.criticality
+            )
 
             annual_demand = pred.daily_burn_rate * 365.0
             annual_holding = max(0.5, med.holding_cost_per_unit_day * 365.0)
@@ -503,6 +559,8 @@ class SupplyIntelligenceEngine:
                         inbound_transfer_units=inbound,
                         daily_demand=pred.daily_burn_rate,
                         reorder_point=rop,
+                        safety_stock=safety_stock,
+                        service_level_pct=svc_pct,
                         eoq_units=eoq,
                         recommended_order_units=order_qty,
                         lead_time_days=eff_lead,

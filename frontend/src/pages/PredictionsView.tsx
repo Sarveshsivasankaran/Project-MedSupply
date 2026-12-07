@@ -9,19 +9,30 @@ interface PredictionsViewProps {
   onInspectPrediction: (pred: StockoutPrediction) => void;
 }
 
+const ARCHETYPE_LABELS: Record<string, { label: string; cls: string }> = {
+  DEMAND_SURGE: { label: "Demand Surge", cls: "border-rose-400/30 bg-rose-500/12 text-rose-200" },
+  PANIC_HOARDING: { label: "Localized Drawdown Spike", cls: "border-amber-400/30 bg-amber-500/12 text-amber-200" },
+  SUPPLY_DISRUPTION: { label: "Supply Disruption", cls: "border-rose-400/30 bg-rose-500/12 text-rose-200" },
+  CHRONIC_EROSION: { label: "Chronic Erosion", cls: "border-amber-400/30 bg-amber-500/12 text-amber-200" },
+  OVERSTOCK_EXPIRY: { label: "Expiry Overstock", cls: "border-amber-400/30 bg-amber-500/12 text-amber-200" },
+  HEALTHY: { label: "Nominal", cls: "border-white/[0.08] bg-white/[0.04] text-zinc-300" },
+};
+
 export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsViewProps) {
   return (
     <div className="space-y-4">
       <div className="bezel-outer">
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-zinc-100">Predictive Stockout & Demand Intelligence</h2>
+            <h2 className="text-base font-semibold text-zinc-100">
+              Monte Carlo FEFO Forecasts & Shortage Fingerprints
+            </h2>
             <p className="text-xs text-zinc-400">
-              Holt-Winters double exponential smoothing with 90% confidence intervals across every facility-medicine pair.
+              200-path paired Monte Carlo FEFO simulation (P10/P50/P90 quantiles), CUSUM anomaly detection, and Domino Contagion scores.
             </p>
           </div>
           <span className="font-mono text-xs px-3 py-1.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
-            Safety Horizon: {snapshot.config.safety_buffer_days}d
+            Safety Horizon: {snapshot.config.safety_buffer_days}d • 200 Paths
           </span>
         </div>
       </div>
@@ -31,6 +42,7 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
           const isCritical = p.status === "critical";
           const isWarn = p.status === "warning";
           const maxStock = Math.max(20, p.current_stock, ...p.forecast_series.map((s) => s.upper_bound));
+          const arch = ARCHETYPE_LABELS[p.shortage_archetype] ?? ARCHETYPE_LABELS.HEALTHY;
 
           return (
             <div key={`${p.facility_id}-${p.medicine_id}`} className="bezel-outer">
@@ -45,7 +57,7 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
                     <div>
                       <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-teal-300">
                         <StatusDot tone={isCritical ? "coral" : isWarn ? "amber" : "green"} halo={false} />
-                        {p.facility_code}
+                        {p.facility_code} • Domino {Math.round(p.domino_risk_score)}
                       </span>
                       <h3 className="text-sm font-semibold text-zinc-100 mt-0.5">{p.medicine_name}</h3>
                       <p className="text-[11px] text-zinc-400">{p.facility_name}</p>
@@ -63,13 +75,25 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
                     </span>
                   </div>
 
-                  <svg viewBox="0 0 220 68" className="w-full h-16 mt-3">
+                  {/* Fingerprint & CUSUM tags */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${arch.cls}`}>
+                      {arch.label}
+                    </span>
+                    {p.cusum_anomaly && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono border border-amber-400/35 bg-amber-500/15 text-amber-200">
+                        CUSUM Drift ({p.cusum_score}σ)
+                      </span>
+                    )}
+                  </div>
+
+                  <svg viewBox="0 0 220 64" className="w-full h-14 mt-2.5">
                     <polyline
                       fill="none"
                       stroke="rgba(255,255,255,0.12)"
                       strokeWidth="1"
                       strokeDasharray="3 3"
-                      points={`0,${60 - Math.min(54, (p.forecast_series[0]?.safety_threshold / maxStock) * 54)} 220,${60 - Math.min(54, (p.forecast_series[0]?.safety_threshold / maxStock) * 54)}`}
+                      points={`0,${56 - Math.min(50, (p.forecast_series[0]?.safety_threshold / maxStock) * 50)} 220,${56 - Math.min(50, (p.forecast_series[0]?.safety_threshold / maxStock) * 50)}`}
                     />
                     <polyline
                       fill="none"
@@ -78,7 +102,7 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
                       points={p.forecast_series
                         .map((pt, i) => {
                           const x = (i / Math.max(1, p.forecast_series.length - 1)) * 210 + 5;
-                          const y = 60 - (pt.projected_stock / maxStock) * 52;
+                          const y = 56 - (pt.projected_stock / maxStock) * 48;
                           return `${x},${y}`;
                         })
                         .join(" ")}
@@ -87,23 +111,25 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
                 </div>
 
                 <DashMeter
-                  label="Stockout Probability"
-                  value={p.stockout_risk_pct}
+                  label="7-Day Monte Carlo Stockout Prob."
+                  value={p.mc_prob_7d}
                   maxValue={100}
-                  valueLabel={`${p.stockout_risk_pct}%`}
+                  valueLabel={`${p.mc_prob_7d}%`}
                   tone={isCritical ? "coral" : isWarn ? "amber" : "teal"}
                   height={12}
                 />
 
                 <div className="pt-2.5 border-t border-white/[0.07] grid grid-cols-3 gap-2 text-[11px]">
                   <div>
-                    <p className="text-zinc-500">On Hand</p>
-                    <p className="font-mono font-semibold text-zinc-100">{p.current_stock}u</p>
+                    <p className="text-zinc-500">P10/P50/P90</p>
+                    <p className="font-mono font-semibold text-zinc-100">
+                      {p.p10_days ?? "—"} / {p.p50_days ?? "—"} / {p.p90_days ?? "—"}d
+                    </p>
                   </div>
                   <div>
-                    <p className="text-zinc-500">Burn Rate</p>
+                    <p className="text-zinc-500">Burn / P80</p>
                     <p className="font-mono text-zinc-200 inline-flex items-center gap-1">
-                      {p.daily_burn_rate}/d
+                      {p.daily_burn_rate}/{p.p80_daily_burn}
                       <TrendUp size={11} weight="light" className="text-teal-300" />
                     </p>
                   </div>

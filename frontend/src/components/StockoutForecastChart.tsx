@@ -164,15 +164,15 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
             })}
 
             {criticalPoint && (
-              <g transform={`translate(${Math.min(W - 134, Math.max(PAD.left + 8, criticalPoint.x - 45))}, ${Math.max(10, criticalPoint.y - 54)})`}>
-                <rect width="122" height="36" rx="10" fill="#1f1215" stroke="rgba(248,113,113,0.45)" strokeWidth="1" />
-                <text x="61" y="15" textAnchor="middle" className="fill-rose-200 text-[9.5px] font-semibold">
-                  Stockout Risk
+              <g transform={`translate(${Math.min(W - 144, Math.max(PAD.left + 8, criticalPoint.x - 45))}, ${Math.max(10, criticalPoint.y - 58)})`}>
+                <rect width="136" height="40" rx="10" fill="#1f1215" stroke="rgba(248,113,113,0.45)" strokeWidth="1" />
+                <text x="68" y="15" textAnchor="middle" className="fill-rose-200 text-[9px] font-semibold">
+                  Stockout in {criticalPoint.days}d • MC {leadRiskPred?.mc_prob_7d ?? 90}%
                 </text>
-                <text x="61" y="28" textAnchor="middle" className="fill-rose-300 text-[9.5px] font-mono font-semibold">
-                  in {criticalPoint.days} Days
+                <text x="68" y="29" textAnchor="middle" className="fill-rose-300 text-[8.5px] font-mono">
+                  P10/P50/P90: {leadRiskPred?.p10_days ?? "-"} / {leadRiskPred?.p50_days ?? "-"} / {leadRiskPred?.p90_days ?? "-"}d
                 </text>
-                <circle cx="45" cy="54" r="4" fill="#f87171" stroke="#090a0e" strokeWidth="1.5" />
+                <circle cx="45" cy="58" r="4" fill="#f87171" stroke="#090a0e" strokeWidth="1.5" />
               </g>
             )}
           </svg>

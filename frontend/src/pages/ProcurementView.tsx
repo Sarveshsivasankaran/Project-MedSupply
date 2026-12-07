@@ -15,10 +15,10 @@ export function ProcurementView({ snapshot, onDecision }: ProcurementViewProps) 
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-zinc-100">
-              Intelligent Procurement Planning (EOQ & Dynamic Reorder Point)
+              Intelligent Procurement Planning (Dual-Variance Safety Stock + EOQ)
             </h2>
             <p className="text-xs text-zinc-400">
-              Accounts for inbound inter-facility transfers before calculating Economic Order Quantities and safety buffers.
+              Accounts for inbound transfers, demand & lead-time volatility (σ_D, σ_LT), and criticality service targets (99% Vital / 95% Essential).
             </p>
           </div>
           <span className="font-mono text-xs px-3 py-1.5 rounded-full border border-white/[0.1] bg-[#0b0d13] text-teal-300">
@@ -42,10 +42,15 @@ export function ProcurementView({ snapshot, onDecision }: ProcurementViewProps) 
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase border border-white/[0.09] bg-[#0b0d13] text-zinc-200 mb-1.5">
-                        <StatusDot tone={po.urgency === "immediate" ? "coral" : "amber"} halo={false} />
-                        {po.urgency} • Lead {po.lead_time_days}d
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase border border-white/[0.09] bg-[#0b0d13] text-zinc-200">
+                          <StatusDot tone={po.urgency === "immediate" ? "coral" : "amber"} halo={false} />
+                          {po.urgency} • Lead {po.lead_time_days}d
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono border border-teal-400/25 bg-teal-400/10 text-teal-200">
+                          {po.service_level_pct}% SLA (SS {po.safety_stock}u)
+                        </span>
+                      </div>
                       <h3 className="text-sm font-semibold text-zinc-100">{po.medicine_name}</h3>
                       <p className="text-xs text-zinc-400">{po.facility_name}</p>
                     </div>

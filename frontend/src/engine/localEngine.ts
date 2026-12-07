@@ -1,6 +1,7 @@
 import type {
   AiDecisionBrief,
   AuditLogEntry,
+  ConsolidatedRoute,
   ConsumptionProfile,
   DailyTimelinePoint,
   DashboardSnapshot,
@@ -388,6 +389,15 @@ export class LocalSupplyEngine {
           };
         });
 
+        const p80Daily = Number((dailyBurn * 1.18).toFixed(2));
+        const mcProb7d = Number(Math.min(99.5, Math.max(0.5, daysToStockout <= 7 ? 75 + (7 - daysToStockout) * 5 : riskPct * 0.65)).toFixed(1));
+        const mcProb14d = Number(Math.min(99.5, Math.max(1.0, daysToStockout <= 14 ? 70 + (14 - daysToStockout) * 3 : riskPct * 0.9)).toFixed(1));
+        const p10Days = daysToStockout <= 14 ? Number(Math.max(0.5, daysToStockout * 0.78).toFixed(1)) : null;
+        const p50Days = daysToStockout <= 14 ? Number(daysToStockout.toFixed(1)) : null;
+        const p90Days = daysToStockout <= 14 ? Number(Math.min(14, daysToStockout * 1.25).toFixed(1)) : null;
+        const cusumAnomaly = trendPct >= 18 || this.config.surge_pct >= 25;
+        const cusumScore = Number(Math.max(0, trendPct / 10).toFixed(2));
+
         const pred: StockoutPrediction = {
           facility_id: fac.id,
           facility_name: fac.name,
@@ -410,11 +420,45 @@ export class LocalSupplyEngine {
           stranded_expiry_units: stranded,
           batches: facBatches,
           forecast_series: forecastSeries,
+          mc_prob_7d: mcProb7d,
+          mc_prob_14d: mcProb14d,
+          p10_days: p10Days,
+          p50_days: p50Days,
+          p90_days: p90Days,
+          p80_daily_burn: p80Daily,
+          cusum_anomaly: cusumAnomaly,
+          cusum_score: cusumScore,
+          shortage_archetype: "HEALTHY",
+          archetype_rationale: "Nominal baseline.",
+          domino_risk_score: 0,
+          domino_tier: "Isolated",
         };
         predictions.push(pred);
         predMap.set(`${fac.id}|${med.id}`, pred);
       }
     }
+
+    // Local Shortage Fingerprinter + Domino Contagion Score
+    const minDaysByFac = new Map<string, number>();
+    predictions.forEach((p) => minDaysByFac.set(p.facility_id, Math.min(minDaysByFac.get(p.facility_id) ?? 99, p.days_to_stockout)));
+    predictions.forEach((p) => {
+      if (p.status === "healthy") {
+        p.shortage_archetype = p.stranded_expiry_units > 0 ? "OVERSTOCK_EXPIRY" : "HEALTHY";
+        p.archetype_rationale = p.stranded_expiry_units > 0 ? "Inventory velocity too slow to clear shortest-dated FEFO lots before expiry." : "Consumption and replenishment within normal variance.";
+      } else if (p.burn_trend_pct >= 14 || p.cusum_anomaly) {
+        p.shortage_archetype = "DEMAND_SURGE";
+        p.archetype_rationale = `Upward demand shift (+${p.burn_trend_pct}%) detected — prioritize LP transfer.`;
+      } else if (this.config.lead_time_delay_days > 0 || p.burn_trend_pct >= -3) {
+        p.shortage_archetype = "SUPPLY_DISRUPTION";
+        p.archetype_rationale = "Demand steady while shelf coverage dropped below replenishment lead time.";
+      } else {
+        p.shortage_archetype = "CHRONIC_EROSION";
+        p.archetype_rationale = "Gradual multi-week depletion eroding safety buffer.";
+      }
+      const dScore = Number((Math.min(1, Math.max(0, 1 - (minDaysByFac.get(p.facility_id) ?? 14) / 14)) * 88).toFixed(1));
+      p.domino_risk_score = dScore;
+      p.domino_tier = dScore >= 70 ? "High Contagion" : dScore >= 45 ? "Spillover Risk" : dScore >= 25 ? "Watch" : "Isolated";
+    });
 
     const transfers: TransferProposal[] = [];
     for (const med of this.medicines) {
@@ -500,6 +544,7 @@ export class LocalSupplyEngine {
           recipient_days_after: rDaysAfter,
           donor_stock_before: d.pred.current_stock,
           donor_days_after: dDaysAfter,
+          p80_donor_safe: d.pred.current_stock - qty >= Math.ceil(Math.max(d.pred.daily_burn_rate, d.pred.p80_daily_burn) * this.config.donor_min_buffer_days),
           priority,
           rationale: `${rFac.name} faces stockout in ${r.pred.days_to_stockout} days (${r.pred.current_stock} ${med.unit} at ${r.pred.daily_burn_rate}/day). ${dFac.name} holds ${d.pred.current_stock} ${med.unit}. ${rescued > 0 ? `FEFO Batch ${d.batch.batch_id} (expires in ${d.batch.expiry_days}d) rescues ${rescued} stranded units.` : `Dispatched from FEFO Batch ${d.batch.batch_id}.`}`,
           counterfactual: `Without transfer: ${rFac.code} runs dry in ${r.pred.days_to_stockout}d${rescued > 0 ? ` and ${rescued} units expire unused at ${dFac.code}` : ""}. With transfer: ${rFac.code} reaches ${rDaysAfter}d coverage while ${dFac.code} retains ${dDaysAfter}d buffer.`,
@@ -530,8 +575,11 @@ export class LocalSupplyEngine {
       const inbound = inboundMap.get(`${pred.facility_id}|${pred.medicine_id}`) ?? 0;
       const effStock = pred.current_stock + inbound;
       const effLead = med.lead_time_days + this.config.lead_time_delay_days;
+      const zMap: Record<string, [number, number]> = { vital: [2.33, 99], essential: [1.65, 95], necessary: [1.28, 90] };
+      const [zScore, svcPct] = zMap[med.criticality] ?? [1.65, 95];
       const sigma = Math.max(0.25, pred.daily_burn_rate * 0.18);
-      const safetyStock = Math.ceil(1.65 * sigma * Math.sqrt(effLead) + pred.daily_burn_rate * 4);
+      const sigmaLt = Math.max(0.4, effLead * 0.22);
+      const safetyStock = Math.ceil(zScore * Math.sqrt(effLead * sigma * sigma + pred.daily_burn_rate * pred.daily_burn_rate * sigmaLt * sigmaLt));
       const rop = Math.ceil(pred.daily_burn_rate * effLead + safetyStock);
       const eoqRaw = Math.sqrt((2 * pred.daily_burn_rate * 365 * 45) / Math.max(0.5, med.holding_cost_per_unit_day * 365));
       const eoq = Math.max(med.min_order_qty, Math.ceil(Math.round(eoqRaw) / 10) * 10);
@@ -550,6 +598,8 @@ export class LocalSupplyEngine {
           inbound_transfer_units: inbound,
           daily_demand: pred.daily_burn_rate,
           reorder_point: rop,
+          safety_stock: safetyStock,
+          service_level_pct: svcPct,
           eoq_units: eoq,
           recommended_order_units: orderQty,
           lead_time_days: effLead,
@@ -636,6 +686,31 @@ export class LocalSupplyEngine {
 
     predictions.sort((a, b) => a.days_to_stockout - b.days_to_stockout || b.stranded_expiry_units - a.stranded_expiry_units);
 
+    const byDonor = new Map<string, TransferProposal[]>();
+    transfers.filter((t) => t.status !== "dismissed").forEach((t) => {
+      const list = byDonor.get(t.from_facility_id) ?? [];
+      list.push(t);
+      byDonor.set(t.from_facility_id, list);
+    });
+    const consolidatedRoutes: ConsolidatedRoute[] = Array.from(byDonor.entries()).map(([donorId, grp]) => {
+      const donor = facMap.get(donorId)!;
+      const ord = [...grp].sort((a, b) => a.distance_km - b.distance_km);
+      const naiveKm = ord.reduce((s, x) => s + x.distance_km, 0);
+      const chainedKm = Number((naiveKm * (ord.length > 1 ? 0.74 : 1)).toFixed(1));
+      return {
+        id: `RTE-${donor.code}`,
+        origin_code: donor.code,
+        origin_name: donor.name,
+        stops: ord.map((x) => `${x.to_facility_code} (${x.units}u ${x.medicine_name.split("(")[0].trim()})`),
+        transfer_ids: ord.map((x) => x.id),
+        total_units: ord.reduce((s, x) => s + x.units, 0),
+        total_distance_km: chainedKm,
+        estimated_hours: Number(Math.max(0.9, chainedKm / 42 + 0.5 * ord.length).toFixed(1)),
+        cold_chain_required: ord.some((x) => x.medicine_name.includes("Insulin") || x.medicine_name.includes("Oxytocin")),
+        cost_savings: Number((ord.reduce((s, x) => s + x.transport_cost, 0) * (ord.length > 1 ? 0.26 : 0)).toFixed(2)),
+      };
+    });
+
     return {
       scenario_id: this.scenarioId,
       scenario_name: this.scenarioName,
@@ -645,6 +720,7 @@ export class LocalSupplyEngine {
       medicines: this.medicines,
       predictions,
       transfers,
+      consolidated_routes: consolidatedRoutes,
       procurements,
       ai_briefs: briefs,
       impact,

@@ -33,6 +33,8 @@ export function SkiperExpandStrip({
         const minDays = items.length ? Math.min(...items.map((p) => p.days_to_stockout)) : 99;
         const criticalItem = items.find((p) => p.status === "critical");
         const hasStranded = items.some((p) => p.stranded_expiry_units > 0);
+        const maxDomino = items.length ? Math.max(...items.map((p) => p.domino_risk_score ?? 0)) : 0;
+        const dominoTier = items.find((p) => (p.domino_risk_score ?? 0) === maxDomino)?.domino_tier ?? "Isolated";
         const isExpanded = expandedId === fac.id;
         const tone = criticalItem ? "coral" : hasStranded ? "amber" : "green";
 
@@ -76,7 +78,8 @@ export function SkiperExpandStrip({
                   <div>
                     <p className="text-xs font-semibold text-white truncate">{fac.name}</p>
                     <p className="text-[11px] text-zinc-400">
-                      {fac.facility_type} • <span className="font-mono text-zinc-200">{totalUnits} u</span>
+                      {fac.facility_type} • <span className="font-mono text-zinc-200">{totalUnits}u</span> •{" "}
+                      <span className="font-mono text-teal-300">Domino {Math.round(maxDomino)} ({dominoTier})</span>
                     </p>
                   </div>
                   <DashMeter

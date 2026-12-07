@@ -58,6 +58,50 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
       <div className="bezel-outer">
         <div className="bezel-core p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+              <Brain size={16} weight="light" className="text-teal-300" />
+              <span>Shortage Fingerprints & SIS Domino Contagion Diagnostic</span>
+            </div>
+            <span className="font-mono text-[11px] text-zinc-400">CUSUM + 200-Path MC FEFO</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.08] text-zinc-400">
+                  <th className="py-2 pr-3 font-medium">Facility • Medicine</th>
+                  <th className="py-2 pr-3 font-medium">Fingerprint</th>
+                  <th className="py-2 pr-3 text-right font-medium">Domino Risk</th>
+                  <th className="py-2 pr-3 text-right font-medium">MC 7d Prob</th>
+                  <th className="py-2 font-medium">Diagnostic Guidance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {snapshot.predictions.slice(0, 6).map((p) => (
+                  <tr key={`${p.facility_id}-${p.medicine_id}`}>
+                    <td className="py-2.5 pr-3 font-mono text-zinc-100 whitespace-nowrap">
+                      {p.facility_code} • {p.medicine_name.split("(")[0].trim()}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-teal-300 whitespace-nowrap">
+                      {p.shortage_archetype}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-zinc-200 whitespace-nowrap">
+                      {p.domino_risk_score} ({p.domino_tier})
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-rose-300 whitespace-nowrap">
+                      {p.mc_prob_7d}%
+                    </td>
+                    <td className="py-2.5 text-zinc-400">{p.archetype_rationale}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="bezel-outer">
+        <div className="bezel-core p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <Brain size={16} weight="light" className="text-teal-300" />
             <span>Causal Decision Intelligence</span>

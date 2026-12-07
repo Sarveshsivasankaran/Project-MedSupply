@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle, DownloadSimple, Snowflake, Truck } from "@phosphor-icons/react";
+import { ArrowRight, CheckCircle, DownloadSimple, Path, ShieldCheck, Snowflake, Truck } from "@phosphor-icons/react";
 import type { DashboardSnapshot, TransferProposal } from "../types/supply";
 import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 import { StatusDot } from "../components/ui/boardui/StatusDot";
@@ -33,10 +33,10 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
         <div className="bezel-core p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-zinc-100">
-              Smart Resource Redistribution (SciPy HiGHS LP Optimizer)
+              Smart Resource Redistribution (P80-Safe LP + Multi-Stop Route Chaining)
             </h2>
             <p className="text-xs text-zinc-400">
-              Matches surplus & near-expiry FEFO batches with predicted shortage nodes subject to cold-chain & reserve bounds.
+              Matches surplus & near-expiry FEFO batches with predicted shortage nodes subject to P80 stress donor reserves & cold-chain constraints.
             </p>
           </div>
           <LiquidButton variant="ghost" onClick={exportManifest}>
@@ -47,13 +47,47 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
         </div>
       </div>
 
+      {/* Consolidated Multi-Stop VRP Routes */}
+      {snapshot.consolidated_routes.length > 0 && (
+        <div className="bezel-outer">
+          <div className="bezel-core p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+              <Path size={15} weight="light" className="text-teal-300" />
+              <span>Consolidated Multi-Stop Courier Chains</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {snapshot.consolidated_routes.map((route) => (
+                <div key={route.id} className="rounded-xl border border-white/[0.08] bg-[#0b0d13] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-mono font-semibold text-teal-300">
+                      {route.id} • Origin {route.origin_code}
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-300">
+                      {route.total_units}u • {route.total_distance_km}km • {route.estimated_hours}h
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-200 font-mono">
+                    {route.origin_code} → {route.stops.join(" → ")}
+                  </p>
+                  {route.cost_savings > 0 && (
+                    <p className="text-[11px] font-mono text-emerald-300">
+                      Chained dispatch saves ${route.cost_savings} vs separate trips
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {snapshot.transfers.length === 0 ? (
         <div className="bezel-outer">
           <div className="bezel-core p-8 text-center">
             <CheckCircle size={32} weight="light" className="text-emerald-400 mx-auto mb-2" />
             <p className="text-sm font-semibold text-zinc-100">No Pending Redistribution Transfers</p>
             <p className="text-xs text-zinc-400 mt-1">
-              All facilities meet safety buffers or have no eligible surplus donors under current constraints.
+              All facilities meet safety buffers or have no eligible P80-safe surplus donors under current constraints.
             </p>
           </div>
         </div>
@@ -73,6 +107,11 @@ export function RedistributionView({ snapshot, onDecision, onInspect }: Redistri
                     {t.cold_chain_verified && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-mono text-teal-200 bg-teal-400/10 border border-teal-400/25 px-2 py-0.5 rounded-full">
                         <Snowflake size={12} weight="light" /> 2–8°C Verified
+                      </span>
+                    )}
+                    {t.p80_donor_safe && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-200 bg-emerald-400/10 border border-emerald-400/25 px-2 py-0.5 rounded-full">
+                        <ShieldCheck size={12} weight="light" /> P80 Donor Safe
                       </span>
                     )}
                   </div>

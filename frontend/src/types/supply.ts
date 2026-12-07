@@ -98,6 +98,18 @@ export interface StockoutPrediction {
   stranded_expiry_units: number;
   batches: InventoryBatch[];
   forecast_series: ForecastPoint[];
+  mc_prob_7d: number;
+  mc_prob_14d: number;
+  p10_days: number | null;
+  p50_days: number | null;
+  p90_days: number | null;
+  p80_daily_burn: number;
+  cusum_anomaly: boolean;
+  cusum_score: number;
+  shortage_archetype: string;
+  archetype_rationale: string;
+  domino_risk_score: number;
+  domino_tier: string;
 }
 
 export interface TransferProposal {
@@ -124,10 +136,24 @@ export interface TransferProposal {
   recipient_days_after: number;
   donor_stock_before: number;
   donor_days_after: number;
+  p80_donor_safe: boolean;
   priority: "critical" | "high" | "moderate";
   rationale: string;
   counterfactual: string;
   status: "recommended" | "approved" | "dismissed";
+}
+
+export interface ConsolidatedRoute {
+  id: string;
+  origin_code: string;
+  origin_name: string;
+  stops: string[];
+  transfer_ids: string[];
+  total_units: number;
+  total_distance_km: number;
+  estimated_hours: number;
+  cold_chain_required: boolean;
+  cost_savings: number;
 }
 
 export interface ProcurementRecommendation {
@@ -140,6 +166,8 @@ export interface ProcurementRecommendation {
   inbound_transfer_units: number;
   daily_demand: floatOrNum;
   reorder_point: number;
+  safety_stock: number;
+  service_level_pct: number;
   eoq_units: number;
   recommended_order_units: number;
   lead_time_days: number;
@@ -265,6 +293,7 @@ export interface DashboardSnapshot {
   medicines: Medicine[];
   predictions: StockoutPrediction[];
   transfers: TransferProposal[];
+  consolidated_routes: ConsolidatedRoute[];
   procurements: ProcurementRecommendation[];
   ai_briefs: AiDecisionBrief[];
   impact: ImpactSummary;

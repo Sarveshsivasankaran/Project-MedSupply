@@ -94,6 +94,19 @@ class StockoutPrediction(BaseModel):
     stranded_expiry_units: int
     batches: list[InventoryBatch]
     forecast_series: list[ForecastPoint]
+    # ShelfWatch-inspired probabilistic FEFO & diagnostic metrics
+    mc_prob_7d: float = 0.0
+    mc_prob_14d: float = 0.0
+    p10_days: Optional[float] = None
+    p50_days: Optional[float] = None
+    p90_days: Optional[float] = None
+    p80_daily_burn: float = 0.0
+    cusum_anomaly: bool = False
+    cusum_score: float = 0.0
+    shortage_archetype: str = "HEALTHY"
+    archetype_rationale: str = ""
+    domino_risk_score: float = 0.0
+    domino_tier: str = "Isolated"
 
 
 class TransferProposal(BaseModel):
@@ -120,10 +133,24 @@ class TransferProposal(BaseModel):
     recipient_days_after: float
     donor_stock_before: int
     donor_days_after: float
+    p80_donor_safe: bool = True
     priority: Literal["critical", "high", "moderate"]
     rationale: str
     counterfactual: str
     status: Literal["recommended", "approved", "dismissed"] = "recommended"
+
+
+class ConsolidatedRoute(BaseModel):
+    id: str
+    origin_code: str
+    origin_name: str
+    stops: list[str]
+    transfer_ids: list[str]
+    total_units: int
+    total_distance_km: float
+    estimated_hours: float
+    cold_chain_required: bool
+    cost_savings: float
 
 
 class ProcurementRecommendation(BaseModel):
@@ -136,6 +163,8 @@ class ProcurementRecommendation(BaseModel):
     inbound_transfer_units: int
     daily_demand: float
     reorder_point: int
+    safety_stock: int = 0
+    service_level_pct: float = 95.0
     eoq_units: int
     recommended_order_units: int
     lead_time_days: int
@@ -262,6 +291,7 @@ class DashboardSnapshot(BaseModel):
     medicines: list[Medicine]
     predictions: list[StockoutPrediction]
     transfers: list[TransferProposal]
+    consolidated_routes: list[ConsolidatedRoute] = []
     procurements: list[ProcurementRecommendation]
     ai_briefs: list[AiDecisionBrief]
     impact: ImpactSummary

@@ -99,3 +99,30 @@ def test_regional_network_and_surge_simulation():
     assert len(data["medicines"]) == 8
     assert len(data["transfers"]) >= 3
     assert len(data["procurements"]) >= 2
+
+
+def test_shelfwatch_monte_carlo_fingerprinter_domino_and_vrp_chaining():
+    client.post("/api/reset?scenario=challenge")
+    snap = client.get("/api/snapshot?scenario=challenge").json()
+    preds = {(p["facility_id"], p["medicine_id"]): p for p in snap["predictions"]}
+
+    fac_a_x = preds[("fac-a", "med-x")]
+    assert fac_a_x["mc_prob_7d"] >= 75.0
+    assert fac_a_x["p50_days"] is not None
+    assert fac_a_x["p80_daily_burn"] >= fac_a_x["daily_burn_rate"]
+    assert fac_a_x["shortage_archetype"] in ("DEMAND_SURGE", "SUPPLY_DISRUPTION", "PANIC_HOARDING", "CHRONIC_EROSION")
+    assert fac_a_x["domino_risk_score"] > 30.0
+
+    # Consolidated VRP route chains Facility A's 2 outbound Medicine Y transfers (to FAC-B and FAC-C)
+    routes = snap["consolidated_routes"]
+    assert len(routes) >= 1
+    fac_a_route = next((r for r in routes if r["origin_code"] == "FAC-A"), None)
+    assert fac_a_route is not None
+    assert len(fac_a_route["stops"]) >= 2
+    assert fac_a_route["cost_savings"] > 0
+
+    # Dual-variance safety stock on vital procurement uses 99% service level (Z=2.33)
+    assert len(snap["procurements"]) >= 1
+    assert snap["procurements"][0]["service_level_pct"] == 99.0
+    assert snap["procurements"][0]["safety_stock"] > 0
+
