@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 import math
+from datetime import datetime, timedelta
 
 from app.models import ConsumptionProfile, Facility, InventoryBatch, Medicine
 

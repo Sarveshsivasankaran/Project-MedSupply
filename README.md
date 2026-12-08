@@ -13,7 +13,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
-[![Pytest](https://img.shields.io/badge/Pytest-20%2F20%20Passing-22C55E)](#verification--tests)
+[![Pytest](https://img.shields.io/badge/Pytest-23%2F23%20Passing-22C55E)](#verification--tests)
 [![AI](https://img.shields.io/badge/GenAI-Shadow--Qwen%20Copilot-2dd4bf)](#shadow-qwen-ai-integration)
 [![License](https://img.shields.io/badge/License-MIT-zinc)](#license)
 
@@ -270,29 +270,31 @@ Designed in an **Obsidian Hardware + Singular Clinical Teal (`#2dd4bf`)** worksp
 Project-MedSupply/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py             # FastAPI app + optimization & Shadow-Qwen AI routes
-│   │   ├── models.py           # Pydantic v2 telemetry, optimization & AI contracts
+│   │   ├── main.py             # FastAPI app + OWASP security headers, body/rate limits & AI routes
+│   │   ├── models.py           # Strict Pydantic v2 telemetry & API schemas (`extra="forbid"`)
 │   │   ├── engine.py           # State lifecycle, FEFO lot deduction & multi-day digital twin
 │   │   ├── optimizer.py        # Holt-Winters, HiGHS LP redistribution, EOQ & causal briefs
 │   │   ├── ingestion.py        # CWE-1236 CSV sanitization & induced telemetry builders
 │   │   ├── intelligence.py     # 200-path MC FEFO, CUSUM, Fingerprinter, Domino SIS, VRP
-│   │   ├── ai_copilot.py       # Hardened HTTPS Shadow-Qwen client + grounded fallbacks
+│   │   ├── ai_copilot.py       # Hardened httpx Shadow-Qwen client (SSRF + DNS guard)
 │   │   └── data_seed.py        # NET-3X3 benchmark & WHO EML Regional (6x8) datasets
 │   ├── tests/
-│   │   └── test_engine.py      # 20 pytest integration, security, SSRF, concurrency & AI tests
-│   ├── pyproject.toml
+│   │   └── test_engine.py      # 23 pytest tests (LP, FEFO, OWASP 413/429, SSRF, concurrency, AI)
+│   ├── pyproject.toml          # Dependencies + Ruff, strict Mypy, Bandit & coverage config
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/         # AiCopilotModal, TransferDrawer, workflow/{...}, __tests__/uiA11y.test.tsx
-│   │   ├── hooks/              # useSupplyWorkspace.ts state, polling & lifecycle hook
-│   │   ├── pages/              # DashboardView, WorkflowView, RedistributionView, ReportsView, ...
+│   │   ├── components/         # AiCopilotModal, TransferDrawer, workflow/{...}, __tests__/
+│   │   ├── hooks/              # useSupplyWorkspace.ts + __tests__/useSupplyWorkspace.test.tsx
+│   │   ├── pages/              # DashboardView, WorkflowView, ReportsView, __tests__/workspaceViews.test.tsx
+│   │   ├── styles/             # ui-primitives.css (externalized CSS for strict CSP)
 │   │   ├── engine/             # apiClient.ts, localEngine.ts, forecastMath.ts, seedDatasets.ts, __tests__/
 │   │   ├── types/supply.ts     # Shared TypeScript interfaces mirroring backend models
 │   │   ├── utils/              # csvExport.ts (CWE-1236 safe), useModalA11y.ts (focus trap), cx.ts
 │   │   └── App.tsx
 │   ├── eslint.config.js        # ESLint 9 + jsx-a11y + react-hooks static quality gate
 │   └── package.json
+├── .github/workflows/ci.yml    # Automated Ruff, Mypy, Bandit, Pytest, ESLint, Vitest & Build CI
 ├── docs/assets/                # PNG partner logos + compressed WebP website snapshots
 ├── .env.example                # Non-secret Shadow-Qwen config template
 ├── .gitignore                  # Protects .env, .vercel, and build caches from git
@@ -346,18 +348,21 @@ Open `http://127.0.0.1:5173`.
 
 ## Verification & Tests
 
-Run both verification suites (backend pytest: 20 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula bypass sanitization, SSRF guards, HTTP validation, security headers, concurrency, multi-turn AI context actions, and mocked Shadow-Qwen paths; frontend Vitest: 11 tests covering `LocalSupplyEngine` parity, CWE-1236 CSV escaping, focus trapping, `DecisionInbox` ARIA/inert, and `BenchoTactileSlider` keyboard semantics):
+Run both verification suites (backend pytest: 23 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula bypass sanitization, SSRF & DNS guards, OWASP 413/429/extra-forbid validation, security headers, concurrency, and mocked Shadow-Qwen paths; frontend Vitest: 21 tests across `LocalSupplyEngine`, `apiClient`, `useSupplyWorkspace`, UI accessibility primitives, and all 8 workspace pages):
 
 ```bash
-# Backend suite (20 tests, 0 warnings)
+# Backend static quality, typecheck, security scan & test coverage (23 tests)
 cd backend
-python -m pytest -v
+ruff check app tests
+mypy app
+bandit -r app
+pytest --cov=app --cov-fail-under=90
 
-# Frontend lint, typecheck, and unit/accessibility suite (11 tests)
+# Frontend lint, typecheck, and coverage test suite (21 tests)
 cd frontend
 npm run lint
 npm run typecheck
-npm test
+npm run test:coverage
 ```
 
 Build and type-check the frontend production bundle:

@@ -1,0 +1,56 @@
+name: CI Quality, Security & Test Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-quality-security-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install backend & verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ".[dev]"
+      - name: Ruff lint & security checks
+        run: ruff check app tests
+      - name: Strict Mypy type check
+        run: mypy app
+      - name: Bandit static security scan
+        run: bandit -r app -ll
+      - name: Pytest suite & coverage gate
+        run: pytest --cov=app --cov-fail-under=90 --cov-report=term-missing
+
+  frontend-quality-a11y-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: ESLint + jsx-a11y + react-hooks check
+        run: npm run lint
+      - name: Strict TypeScript check
+        run: npm run typecheck
+      - name: Vitest suite & coverage gate
+        run: npm run test:coverage
+      - name: Production Vite bundle check
+        run: npm run build

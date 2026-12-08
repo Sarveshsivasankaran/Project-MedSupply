@@ -9,8 +9,13 @@ venv/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 docs/
 backend/tests/

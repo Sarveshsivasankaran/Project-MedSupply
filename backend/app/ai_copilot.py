@@ -9,15 +9,15 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
+import socket
 import threading
 import time
-from typing import Any, Optional
-import urllib.error
 import urllib.parse
-import urllib.request
+from pathlib import Path
+from typing import Any
 
+import httpx
 from pydantic import ValidationError
 
 from app.ingestion import sanitize_csv_text
@@ -28,7 +28,7 @@ _UNREACHABLE_UNTIL: dict[tuple[str, str], float] = {}
 _UNREACHABLE_REASON: dict[tuple[str, str], str] = {}
 _UNREACHABLE_TTL_SEC = 30.0
 _MAX_SHADOW_RESPONSE_BYTES = 524_288
-_ORIG_URLOPEN = urllib.request.urlopen
+_TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 _BLOCKED_HOSTNAMES = frozenset(
     {
@@ -41,24 +41,6 @@ _BLOCKED_HOSTNAMES = frozenset(
         "metadata",
     }
 )
-
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Block HTTP redirects to prevent SSRF bounce attacks (CWE-918)."""
-
-    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
-        """Raise HTTPError immediately when an upstream response attempts a redirect."""
-        raise urllib.error.HTTPError(req.full_url, code, "Redirects disallowed for security", headers, fp)
-
-
-_SAFE_OPENER = urllib.request.build_opener(_NoRedirectHandler())
-
-
-def _open_http_request(req: urllib.request.Request, timeout_sec: float) -> Any:
-    """Open outbound HTTP request with redirect blocking while honoring test monkeypatches."""
-    if urllib.request.urlopen is not _ORIG_URLOPEN:
-        return urllib.request.urlopen(req, timeout=timeout_sec)
-    return _SAFE_OPENER.open(req, timeout=timeout_sec)
 
 
 def reset_shadow_backoff() -> None:
@@ -105,7 +87,7 @@ def is_shadow_configured() -> bool:
     return "\r" not in api_key and "\n" not in api_key and _is_valid_endpoint_url(base_url)
 
 
-def _is_forbidden_ip_host(host: str) -> bool:
+def _is_forbidden_ip_host(host: str, *, allow_tailscale_cgnat: bool = False) -> bool:
     """Reject literal loopback, link-local, metadata, private, and integer/hex IP hosts."""
     if host.startswith("0x") or host.isdigit():
         return True
@@ -115,6 +97,10 @@ def _is_forbidden_ip_host(host: str) -> bool:
         return False
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
         ip_obj = ip_obj.ipv4_mapped
+    if str(ip_obj).startswith("100.100."):
+        return True
+    if allow_tailscale_cgnat and isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _TAILSCALE_CGNAT:
+        return False
     return bool(
         ip_obj.is_private
         or ip_obj.is_loopback
@@ -122,8 +108,17 @@ def _is_forbidden_ip_host(host: str) -> bool:
         or ip_obj.is_reserved
         or ip_obj.is_multicast
         or ip_obj.is_unspecified
-        or str(ip_obj).startswith("100.100.")
     )
+
+
+def _resolves_to_forbidden_ip(host: str) -> bool:
+    """Verify DNS resolution of host does not map to loopback, metadata, or private networks."""
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return False
+    allow_ts = host.endswith(".ts.net")
+    return any(_is_forbidden_ip_host(str(sockaddr[0]), allow_tailscale_cgnat=allow_ts) for _, _, _, _, sockaddr in infos)
 
 
 def _is_valid_endpoint_url(url: str) -> bool:
@@ -138,7 +133,9 @@ def _is_valid_endpoint_url(url: str) -> bool:
         return False
     if host in _BLOCKED_HOSTNAMES or host.endswith((".local", ".internal")):
         return False
-    return not _is_forbidden_ip_host(host)
+    if _is_forbidden_ip_host(host):
+        return False
+    return not _resolves_to_forbidden_ip(host)
 
 
 def _record_unreachable(cache_key: tuple[str, str], reason: str) -> None:
@@ -148,13 +145,25 @@ def _record_unreachable(cache_key: tuple[str, str], reason: str) -> None:
         _UNREACHABLE_REASON[cache_key] = reason
 
 
+def _post_shadow_json(
+    url: str,
+    *,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    timeout_sec: float,
+) -> httpx.Response:
+    """Execute outbound HTTPS POST request with redirects strictly disabled (CWE-918)."""
+    with httpx.Client(follow_redirects=False, timeout=timeout_sec) as client:
+        return client.post(url, headers=headers, json=body)
+
+
 def call_shadow_chat(
     messages: list[dict[str, str]],
     *,
     temperature: float = 0.2,
     max_tokens: int = 700,
     timeout_sec: float = 8.0,
-) -> tuple[Optional[str], Optional[str]]:
+) -> tuple[str | None, str | None]:
     """Call OpenAI-compatible `/chat/completions` with SSRF protection, byte caps, and backoff."""
     base_url, model, api_key = get_shadow_config()
     if not api_key or api_key == "your_api_key_here" or "\r" in api_key or "\n" in api_key:
@@ -167,40 +176,40 @@ def call_shadow_chat(
         if _UNREACHABLE_UNTIL.get(cache_key, 0.0) > time.monotonic():
             return None, _UNREACHABLE_REASON.get(cache_key, "Shadow API backoff active")
 
-    payload = json.dumps(
-        {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        f"{base_url}/chat/completions",
-        data=payload,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-            "User-Agent": "Project-MedSupply/1.0",
-        },
-    )
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+        "User-Agent": "Project-MedSupply/1.0",
+    }
+    body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
     try:
-        with _open_http_request(req, timeout_sec) as resp:
-            raw_bytes = resp.read(_MAX_SHADOW_RESPONSE_BYTES + 1)
-            if len(raw_bytes) > _MAX_SHADOW_RESPONSE_BYTES:
-                return None, "Shadow API response exceeded payload size limit"
-            raw = json.loads(raw_bytes.decode("utf-8"))
-            choices = raw.get("choices", [])
-            if not choices:
-                return None, "Shadow API returned empty choices"
-            content = str(choices[0].get("message", {}).get("content", "")).strip()
-            with _BACKOFF_LOCK:
-                _UNREACHABLE_UNTIL.pop(cache_key, None)
-                _UNREACHABLE_REASON.pop(cache_key, None)
-            return content, None
-    except urllib.error.HTTPError as exc:
-        return None, f"Shadow API HTTP {exc.code}"
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        resp = _post_shadow_json(
+            f"{base_url}/chat/completions",
+            headers=headers,
+            body=body,
+            timeout_sec=timeout_sec,
+        )
+    except httpx.HTTPError as exc:
         reason = f"Shadow API unreachable ({type(exc).__name__})"
         _record_unreachable(cache_key, reason)
         return None, reason
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
+
+    if resp.status_code >= 300:
+        return None, f"Shadow API HTTP {resp.status_code}"
+    if len(resp.content) > _MAX_SHADOW_RESPONSE_BYTES:
+        return None, "Shadow API response exceeded payload size limit"
+
+    try:
+        raw = resp.json()
+        choices = raw.get("choices", []) if isinstance(raw, dict) else []
+        if not choices:
+            return None, "Shadow API returned empty choices"
+        content = str(choices[0].get("message", {}).get("content", "")).strip()
+        with _BACKOFF_LOCK:
+            _UNREACHABLE_UNTIL.pop(cache_key, None)
+            _UNREACHABLE_REASON.pop(cache_key, None)
+        return content, None
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return None, f"Shadow API malformed payload ({type(exc).__name__})"
 
 

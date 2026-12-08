@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
+from collections import deque
+from pathlib import Path
 from typing import Any, Literal
-import urllib.error
-import urllib.request
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 _BACKEND_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -44,10 +45,15 @@ from app.models import (  # noqa: E402
     StockAdjustRequest,
 )
 
+_IS_PROD = os.getenv("VERCEL_ENV") == "production" or os.getenv("MEDSUPPLY_ENV") == "production"
+
 app = FastAPI(
     title="Project MedSupply API",
     description="AI-Powered Medicine Supply Intelligence, FEFO Expiry & LP Redistribution Engine",
     version="1.1.0",
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
 )
 
 _VERCEL_ORIGINS = [
@@ -73,19 +79,13 @@ app.add_middleware(
 )
 
 _MAX_FDA_RESPONSE_BYTES = 262_144
+_MAX_REQUEST_BODY_BYTES = 524_288
+_RATE_WINDOW_SEC = 60.0
 _FDA_OK_TTL_SEC = 300.0
 _FDA_FAIL_TTL_SEC = 30.0
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = {}
 
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Block HTTP redirects for upstream FDA feed requests (CWE-918)."""
-
-    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
-        """Raise HTTPError immediately when openFDA attempts a redirect."""
-        raise urllib.error.HTTPError(req.full_url, code, "Redirects blocked", headers, fp)
-
-
-_FDA_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 _OFFLINE_FDA_ITEMS = [
     {"generic_name": "Insulin Glargine", "status": "Regional Tightness", "availability": "Cold-chain allocation", "therapeutic_category": "Endocrinology", "updated": "WHO EML Reference"},
     {"generic_name": "Ceftriaxone Sodium Injection", "status": "Active Monitoring", "availability": "Lead time 3-5 days", "therapeutic_category": "Anti-infective", "updated": "WHO EML Reference"},
@@ -93,22 +93,108 @@ _OFFLINE_FDA_ITEMS = [
 ]
 
 
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next: Any) -> Response:
+def reset_rate_limiter() -> None:
+    """Clear per-IP sliding-window request counters cleanly between tests."""
+    with _RATE_LIMIT_LOCK:
+        _RATE_BUCKETS.clear()
+
+
+def _check_rate_limit(client_key: str) -> tuple[bool, int, int]:
+    """Enforce bounded sliding-window rate limit for heavy AI/ingestion routes."""
+    try:
+        limit = max(1, int(os.getenv("MEDSUPPLY_RATE_LIMIT_PER_MIN", "120")))
+    except ValueError:
+        limit = 120
+    now = time.monotonic()
+    cutoff = now - _RATE_WINDOW_SEC
+    with _RATE_LIMIT_LOCK:
+        bucket = _RATE_BUCKETS.setdefault(client_key, deque())
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return False, limit, 0
+        bucket.append(now)
+        return True, limit, limit - len(bucket)
+
+
+def _client_ip(request: Request) -> str:
+    """Derive normalized client identifier from reverse-proxy or socket address."""
+    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if fwd:
+        return fwd[:64]
+    return request.client.host if request.client else "local"
+
+
+def _apply_security_headers(request: Request, response: Response) -> Response:
     """Attach baseline OWASP security headers and disable caching on API responses."""
-    response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
+def _safe_value_error(exc: ValueError, fallback: str) -> str:
+    """Return user-safe domain validation messages while blocking internal traces/secrets."""
+    msg = str(exc).strip()
+    lowered = msg.lower()
+    if not msg or len(msg) > 160 or "\n" in msg or any(bad in lowered for bad in ("traceback", "file \"", "ibp_", "\\")):
+        return fallback
+    return msg
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next: Any) -> Response:
+    """Enforce body-size caps, route rate limits, and OWASP headers on every request."""
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        try:
+            if int(raw_len) > _MAX_REQUEST_BODY_BYTES:
+                return _apply_security_headers(
+                    request,
+                    JSONResponse({"detail": "Request payload exceeds 512 KB security limit"}, status_code=413),
+                )
+        except ValueError:
+            return _apply_security_headers(
+                request,
+                JSONResponse({"detail": "Invalid Content-Length header"}, status_code=400),
+            )
+
+    if request.method in ("POST", "PUT", "PATCH"):
+        body = await request.body()
+        if len(body) > _MAX_REQUEST_BODY_BYTES:
+            return _apply_security_headers(
+                request,
+                JSONResponse({"detail": "Request payload exceeds 512 KB security limit"}, status_code=413),
+            )
+
+    rate_headers: dict[str, str] = {}
+    if request.method == "POST" and request.url.path.startswith(("/api/ai/", "/api/induce")):
+        allowed, limit, remaining = _check_rate_limit(_client_ip(request))
+        rate_headers = {"X-RateLimit-Limit": str(limit), "X-RateLimit-Remaining": str(remaining)}
+        if not allowed:
+            return _apply_security_headers(
+                request,
+                JSONResponse(
+                    {"detail": "Rate limit exceeded. Please wait before retrying."},
+                    status_code=429,
+                    headers={"Retry-After": "60", **rate_headers},
+                ),
+            )
+
+    response = await call_next(request)
+    for k, v in rate_headers.items():
+        response.headers.setdefault(k, v)
+    return _apply_security_headers(request, response)
+
+
 def _create_engine(
     scenario_id: Literal["challenge", "regional"],
-    config: Optional[SimulationConfig] = None,
+    config: SimulationConfig | None = None,
 ) -> SupplyIntelligenceEngine:
     """Instantiate a seeded SupplyIntelligenceEngine for either benchmark or regional scenarios."""
     if scenario_id == "regional":
@@ -194,7 +280,7 @@ def induce_real_data(req: InduceDataRequest) -> DashboardSnapshot:
             _ENGINE = new_engine
             return _ENGINE.analyze()
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=_safe_value_error(exc, "Invalid telemetry dataset input.")) from exc
 
 
 @app.post("/api/transfers/{transfer_id}/decision", response_model=DashboardSnapshot)
@@ -224,34 +310,38 @@ def adjust_inventory(req: StockAdjustRequest) -> DashboardSnapshot:
         try:
             return _ENGINE.adjust_stock(req.facility_id, req.medicine_id, req.delta_units, req.expiry_days, req.reason)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail=_safe_value_error(exc, "Invalid inventory adjustment request.")) from exc
+
+
+def _fetch_fda_response() -> httpx.Response:
+    """Perform redirect-disabled HTTP GET to openFDA Drug Shortages endpoint."""
+    with httpx.Client(follow_redirects=False, timeout=2.5) as client:
+        return client.get(
+            "https://api.fda.gov/drug/shortages.json?limit=5",
+            headers={"User-Agent": "Project-MedSupply/1.0"},
+        )
 
 
 def _fetch_openfda_shortages() -> tuple[dict[str, object], float]:
     """Query live openFDA Drug Shortages API with strict byte cap and redirect blocking."""
-    req = urllib.request.Request(
-        "https://api.fda.gov/drug/shortages.json?limit=5",
-        headers={"User-Agent": "Project-MedSupply/1.0"},
-    )
     try:
-        with _FDA_OPENER.open(req, timeout=2.5) as resp:
-            raw_bytes = resp.read(_MAX_FDA_RESPONSE_BYTES + 1)
-            if len(raw_bytes) > _MAX_FDA_RESPONSE_BYTES:
-                raise ValueError("FDA shortage response exceeded size cap")
-            payload = json.loads(raw_bytes.decode("utf-8"))
-            items = [
-                {
-                    "generic_name": str(item.get("generic_name", "Unknown")),
-                    "status": str(item.get("status", "Current")),
-                    "availability": str(item.get("availability", "Limited")),
-                    "therapeutic_category": ", ".join(str(c) for c in item.get("therapeutic_category", [])[:2]) or "Essential Medicine",
-                    "updated": str(item.get("update_date", "2026")),
-                }
-                for item in payload.get("results", [])
-                if isinstance(item, dict)
-            ]
-            return {"source": "openfda-live", "items": items}, _FDA_OK_TTL_SEC
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError):
+        resp = _fetch_fda_response()
+        if resp.status_code != 200 or len(resp.content) > _MAX_FDA_RESPONSE_BYTES:
+            raise ValueError("FDA shortage response rejected")
+        payload = resp.json()
+        items = [
+            {
+                "generic_name": str(item.get("generic_name", "Unknown")),
+                "status": str(item.get("status", "Current")),
+                "availability": str(item.get("availability", "Limited")),
+                "therapeutic_category": ", ".join(str(c) for c in item.get("therapeutic_category", [])[:2]) or "Essential Medicine",
+                "updated": str(item.get("update_date", "2026")),
+            }
+            for item in payload.get("results", [])
+            if isinstance(item, dict)
+        ]
+        return {"source": "openfda-live", "items": items}, _FDA_OK_TTL_SEC
+    except (httpx.HTTPError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, AttributeError):
         return {"source": "offline-reference", "items": _OFFLINE_FDA_ITEMS}, _FDA_FAIL_TTL_SEC
 
 
@@ -314,7 +404,7 @@ def ai_parse_and_induce(req: AiUnstructuredParseRequest) -> AiUnstructuredParseR
         parsed = parse_unstructured_telemetry(req.raw_text)
         rows = [InduceRow(**item) for item in parsed["rows"]]
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=_safe_value_error(exc, "Unable to parse clinical telemetry text.")) from exc
     except (ValidationError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=400, detail="Unable to extract valid numeric inventory fields from telemetry text.") from exc
 
@@ -326,7 +416,7 @@ def ai_parse_and_induce(req: AiUnstructuredParseRequest) -> AiUnstructuredParseR
                 _ENGINE = new_engine
                 snapshot = _ENGINE.analyze()
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail=_safe_value_error(exc, "Invalid induced telemetry batch.")) from exc
 
     return AiUnstructuredParseResponse(
         parsed_rows=rows,

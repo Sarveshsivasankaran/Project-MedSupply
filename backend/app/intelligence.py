@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import zlib
+
 import numpy as np
 
 from app.models import (

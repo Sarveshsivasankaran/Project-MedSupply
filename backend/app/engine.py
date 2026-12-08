@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from app.data_seed import sim_date_str
 from app.ingestion import parse_csv_rows, prepare_induced_dataset, sanitize_csv_text
@@ -14,8 +14,8 @@ from app.models import (
     DailyTimelinePoint,
     DashboardSnapshot,
     Facility,
-    InTransitShipment,
     InduceDataRequest,
+    InTransitShipment,
     InventoryBatch,
     Medicine,
     PendingPurchaseOrder,
@@ -50,8 +50,8 @@ class SupplyIntelligenceEngine:
         medicines: list[Medicine],
         batches: list[InventoryBatch],
         consumption: list[ConsumptionProfile],
-        config: Optional[SimulationConfig] = None,
-        induction_summary: Optional[str] = None,
+        config: SimulationConfig | None = None,
+        induction_summary: str | None = None,
     ) -> None:
         """Initialize AI-managed and unmitigated baseline twin state from scenario inputs."""
         self.scenario_id: Literal["challenge", "regional", "induced"] = scenario_id

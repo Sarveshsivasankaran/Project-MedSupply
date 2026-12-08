@@ -2,6 +2,7 @@
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
 .vercel/
 *.tsbuildinfo
 .venv/
@@ -10,6 +11,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 .tastegate/
 *.log
 .DS_Store

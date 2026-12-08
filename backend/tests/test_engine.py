@@ -1,18 +1,18 @@
 """Pytest verification for Project MedSupply optimization, multi-day simulation, and data induction."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
-from unittest.mock import MagicMock
+import socket
+from concurrent.futures import ThreadPoolExecutor
 
-from fastapi.testclient import TestClient
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from app.ai_copilot import reset_shadow_backoff
+from app.ai_copilot import call_shadow_chat, reset_shadow_backoff
 from app.data_seed import get_challenge_dataset
 from app.engine import SupplyIntelligenceEngine
-from app.main import advance_simulation_day, app, get_snapshot, health
+from app.main import advance_simulation_day, app, get_snapshot, health, reset_rate_limiter
 from app.models import AdvanceDayRequest, SimulationConfig
-
 
 client = TestClient(app)
 
@@ -218,6 +218,8 @@ def test_security_headers_and_cors_allowlist():
     assert res.status_code == 200
     assert res.headers.get("x-content-type-options") == "nosniff"
     assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("strict-transport-security") == "max-age=31536000; includeSubDomains"
+    assert res.headers.get("content-security-policy") == "default-src 'none'; frame-ancestors 'none'"
     assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
     assert res.headers.get("cache-control") == "no-store"
     assert res.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
@@ -313,8 +315,7 @@ def test_mocked_live_shadow_qwen_copilot_memo_and_parser(monkeypatch):
     monkeypatch.setenv("SHADOW_API_MODEL", "shadow-qwen")
     monkeypatch.setenv("SHADOW_API_KEY", "test-mock-token")
 
-    def fake_urlopen(req, timeout=8.0):
-        body = json.loads(req.data.decode("utf-8"))
+    def fake_post(url, *, headers=None, body=None, timeout_sec=8.0):
         user_msg = body["messages"][-1]["content"]
         if "<clinical_dispatch>" in user_msg:
             content = json.dumps(
@@ -346,14 +347,10 @@ def test_mocked_live_shadow_qwen_copilot_memo_and_parser(monkeypatch):
         else:
             content = "• Live Shadow-Qwen verified FAC-B -> FAC-A 21u transfer for Medicine X saving $1,026.90."
 
-        resp = MagicMock()
-        resp.__enter__ = lambda s: s
-        resp.__exit__ = lambda s, *args: None
-        resp.read.return_value = json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
-        return resp
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
     try:
-        monkeypatch.setattr("app.ai_copilot.urllib.request.urlopen", fake_urlopen)
+        monkeypatch.setattr("app.ai_copilot._post_shadow_json", fake_post)
         snap = client.get("/api/snapshot").json()
         trf_id = snap["transfers"][0]["id"]
 
@@ -529,8 +526,7 @@ def test_advanced_csv_injection_bypasses_and_ssrf_guards(monkeypatch):
     blank_dos = "facility_code,medicine_name,current_stock\n" + (",\n" * 1005)
     assert client.post("/api/induce", json={"dataset_name": "Blank DoS", "csv_text": blank_dos}).status_code == 400
 
-    # SSRF guards must reject insecure HTTP, metadata IPs, private IPs, userinfo & queries without opening network
-    from app.ai_copilot import call_shadow_chat
+    # SSRF guards must reject insecure HTTP, metadata IPs, private IPs, DNS rebinding, userinfo & queries
     for bad_url in (
         "http://remote-llm.example/v1",
         "https://169.254.169.254/latest/meta-data",
@@ -546,7 +542,142 @@ def test_advanced_csv_injection_bypasses_and_ssrf_guards(monkeypatch):
         reply, err = call_shadow_chat([{"role": "user", "content": "hi"}])
         assert reply is None
         assert "Invalid or restricted" in str(err)
+
+    monkeypatch.setenv("SHADOW_API_BASE_URL", "https://rebind.example/v1")
+    monkeypatch.setattr(
+        "app.ai_copilot.socket.getaddrinfo",
+        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))],
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "hi"}])
+    assert reply is None and "Invalid or restricted" in str(err)
     reset_shadow_backoff()
+    client.post("/api/reset?scenario=challenge")
+
+
+def test_owasp_extra_fields_body_cap_and_rate_limiting(monkeypatch):
+    # extra="forbid" blocks mass-assignment / payload pollution
+    assert client.post("/api/advance-day", json={"days": 1, "evil_admin": True}).status_code == 422
+    assert client.post("/api/ai/copilot", json={"question": "Stock status?", "injected": 1}).status_code == 422
+
+    # 413 Payload Too Large when exceeding 512 KB cap
+    huge_payload = {"dataset_name": "Too Large", "csv_text": "x" * 600_000}
+    big_res = client.post("/api/induce", json=huge_payload)
+    assert big_res.status_code == 413
+    assert big_res.headers.get("x-content-type-options") == "nosniff"
+
+    # 429 Too Many Requests under sliding-window burst
+    reset_rate_limiter()
+    monkeypatch.setenv("MEDSUPPLY_RATE_LIMIT_PER_MIN", "2")
+    try:
+        assert client.post("/api/ai/copilot", json={"question": "Status?"}).status_code == 200
+        assert client.post("/api/ai/copilot", json={"question": "Risks?"}).status_code == 200
+        throttled = client.post("/api/ai/copilot", json={"question": "Third call"}).status_code
+        assert throttled == 429
+    finally:
+        reset_rate_limiter()
+
+
+def test_shadow_http_error_backoff_oversize_and_fda_live(monkeypatch):
+    import app.main as main_mod
+
+    reset_shadow_backoff()
+    monkeypatch.setenv("SHADOW_API_BASE_URL", "https://mock-shadow.example/v1")
+    monkeypatch.setenv("SHADOW_API_MODEL", "shadow-qwen")
+    monkeypatch.setenv("SHADOW_API_KEY", "test-mock-token")
+
+    monkeypatch.setattr(
+        "app.ai_copilot._post_shadow_json",
+        lambda *a, **k: httpx.Response(302, headers={"Location": "https://127.0.0.1"}),
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply is None and err == "Shadow API HTTP 302"
+
+    monkeypatch.setattr(
+        "app.ai_copilot._post_shadow_json",
+        lambda *a, **k: httpx.Response(200, content=b"x" * 600_000),
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply is None and "size limit" in str(err)
+
+    monkeypatch.setattr(
+        "app.ai_copilot._post_shadow_json",
+        lambda *a, **k: httpx.Response(200, content=b"not-json"),
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply is None and "malformed" in str(err)
+
+    monkeypatch.setattr(
+        "app.ai_copilot._post_shadow_json",
+        lambda *a, **k: httpx.Response(200, json={"choices": []}),
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply is None and "empty choices" in str(err)
+
+    monkeypatch.setattr(
+        "app.ai_copilot._post_shadow_json",
+        lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectTimeout("timed out")),
+    )
+    reply, err = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply is None and "unreachable" in str(err)
+    # Second immediate call hits backoff cache without opening network
+    reply2, err2 = call_shadow_chat([{"role": "user", "content": "test"}])
+    assert reply2 is None and "unreachable" in str(err2)
+    reset_shadow_backoff()
+
+    # Live openFDA fetch + cache hit + error fallback
+    main_mod._FDA_CACHE = None
+    monkeypatch.setattr(
+        "app.main._fetch_fda_response",
+        lambda: httpx.Response(
+            200,
+            json={"results": [{"generic_name": "Heparin", "status": "Current", "availability": "Available", "therapeutic_category": ["Anticoagulant"], "update_date": "2026-12-01"}]},
+        ),
+    )
+    live = client.get("/api/fda-shortages").json()
+    assert live["source"] == "openfda-live" and live["items"][0]["generic_name"] == "Heparin"
+    cached = client.get("/api/fda-shortages").json()
+    assert cached["source"] == "openfda-live"
+    main_mod._FDA_CACHE = None
+
+    monkeypatch.setattr("app.main._fetch_fda_response", lambda: httpx.Response(302))
+    fallback = client.get("/api/fda-shortages").json()
+    assert fallback["source"] == "offline-reference"
+    main_mod._FDA_CACHE = None
+
+
+def test_offline_copilot_branches_and_twin_expiry_waste(monkeypatch):
+    monkeypatch.delenv("SHADOW_API_KEY", raising=False)
+    reset_shadow_backoff()
+    client.post("/api/reset?scenario=challenge")
+
+    memo = client.post("/api/ai/copilot", json={"question": "Draft leadership memo", "active_tab": "dashboard"}).json()
+    assert memo["mode"] == "grounded-fallback"
+    assert "AUTHORIZATION BRIEF" in memo["answer"]
+
+    proc = client.post("/api/ai/copilot", json={"question": "Should we order?", "active_tab": "procurement"}).json()
+    assert proc["mode"] == "grounded-fallback"
+    assert "Procurement" in proc["answer"]
+
+    # Induce a lot expiring in 1 day and advance to verify expiry_waste + stockout audit entries
+    client.post(
+        "/api/induce",
+        json={
+            "dataset_name": "Expiry Twin Proof",
+            "rows": [
+                {
+                    "facility_code": "EXP-1",
+                    "medicine_name": "Vancomycin",
+                    "current_stock": 20,
+                    "daily_consumption": 2.0,
+                    "expiry_days": 1,
+                }
+            ],
+        },
+    )
+    after = client.post("/api/advance-day", json={"days": 3}).json()
+    actions = {e["action_type"] for e in after["audit_log"]}
+    assert "expiry_waste" in actions
+    assert "stockout_event" in actions
     client.post("/api/reset?scenario=challenge")
 
 
