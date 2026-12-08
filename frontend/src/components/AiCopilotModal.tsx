@@ -23,8 +23,6 @@ interface AiCopilotModalProps {
   snapshot: DashboardSnapshot;
   aiHealth: AiHealthStatus | null;
   activeTab: NavTab;
-  initialPrompt?: string | null;
-  onConsumeInitialPrompt?: () => void;
   onExecuteAction?: (action: AiSuggestedAction) => Promise<void> | void;
   onClose: () => void;
 }
@@ -34,8 +32,6 @@ export function AiCopilotModal({
   snapshot,
   aiHealth,
   activeTab,
-  initialPrompt,
-  onConsumeInitialPrompt,
   onExecuteAction,
   onClose,
 }: AiCopilotModalProps) {
@@ -102,14 +98,6 @@ export function AiCopilotModal({
   };
 
   useEffect(() => {
-    if (open && initialPrompt) {
-      void submitQuestion(initialPrompt);
-      onConsumeInitialPrompt?.();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialPrompt]);
-
-  useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
@@ -143,7 +131,7 @@ export function AiCopilotModal({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 290, damping: 32 }}
-            className="relative z-10 w-full max-w-xl bg-[#0d0f15] border-l border-white/[0.1] p-5 flex flex-col justify-between h-full focus:outline-none"
+            className="relative z-10 w-full max-w-xl bg-[#0d0f15] border-l border-white/[0.1] p-5 flex flex-col justify-between h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
           >
             {/* Header */}
             <div className="pb-4 border-b border-white/[0.08] flex items-start justify-between gap-3">

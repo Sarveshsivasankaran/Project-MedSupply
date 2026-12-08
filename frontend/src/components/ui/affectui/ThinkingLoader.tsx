@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /*
  * Thinking Loader (clean style) – a small "the model is working" chip, in a single self-contained file.
@@ -57,17 +57,31 @@ export function ThinkingLoader({
   const phases = given.length ? given : DEFAULT_PHASES.slice(0, 1);
   const interval = Number.isFinite(intervalProp) && intervalProp > 0 ? Math.max(intervalProp, 200) : 2200;
   const [step, setStep] = useState(0);
-  const [started, setStarted] = useState(() => Date.now());
-  const [seconds, setSeconds] = useState<number | null>(null);
+  const startedAtRef = useRef<number | null>(null);
+  const prevDoneRef = useRef(done);
+  const [elapsed, setElapsed] = useState(1);
 
-  // Read the clock in the same render that turns done on – and restart it when work starts again
-  const elapsed = seconds ?? Math.max(1, Math.round((Date.now() - started) / 1000));
-  if (done && seconds === null) setSeconds(elapsed);
-  if (!done && seconds !== null) {
-    setSeconds(null);
-    setStarted(Date.now());
-    setStep(0);
-  }
+  useEffect(() => {
+    if (startedAtRef.current === null) {
+      startedAtRef.current = Date.now();
+    }
+    const wasDone = prevDoneRef.current;
+    prevDoneRef.current = done;
+    if (done && !wasDone) {
+      const sec = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+      const id = window.setTimeout(() => setElapsed(sec), 0);
+      return () => window.clearTimeout(id);
+    }
+    if (!done && wasDone) {
+      startedAtRef.current = Date.now();
+      const id = window.setTimeout(() => {
+        setElapsed(1);
+        setStep(0);
+      }, 0);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [done]);
 
   // Advance through the phases on a timer – unless the phase is controlled
   useEffect(() => {
@@ -82,13 +96,17 @@ export function ThinkingLoader({
   const index = Math.min(Math.max(wanted, 0), Math.max(phases.length - 1, 0));
   const label = String((done ? (typeof doneLabel === "function" ? doneLabel(elapsed) : doneLabel) : phases[index]) ?? "");
 
-  // The label on screen and the one rolling out – swapped during render so both animate in the same frame
+  // The label on screen and the one rolling out – swapped via rAF so both animate smoothly
   const [shown, setShown] = useState({ key: 0, text: label });
   const [leaving, setLeaving] = useState<{ key: number; text: string } | null>(null);
-  if (label !== shown.text) {
-    setLeaving(shown);
-    setShown({ key: shown.key + 1, text: label });
-  }
+  useEffect(() => {
+    if (label === shown.text) return undefined;
+    const id = window.requestAnimationFrame(() => {
+      setLeaving(shown);
+      setShown({ key: shown.key + 1, text: label });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [label, shown]);
 
   // The text box takes the width of the incoming label, so the pill glides to its new size
   const root = useRef<HTMLSpanElement>(null);
@@ -97,11 +115,10 @@ export function ThinkingLoader({
   const measured = useRef(false);
   // Finished from its first render (a "Thought for 12s" line in a chat's history): it never glides, so CSS sizes it and
   // nothing is measured or observed – hundreds of them in a long thread cost no layout. Any change of label leaves this.
-  const doneAtMount = useRef(done);
-  const still = doneAtMount.current && done && shown.key === 0;
+  const [doneAtMount] = useState(done);
+  const still = doneAtMount && done && shown.key === 0;
   // Width of the label, capped by the room next to the spinner – a label that doesn't fit ends in "…"
-  const fit = useRef(() => {});
-  fit.current = () => {
+  const fit = useCallback(() => {
     const r = root.current;
     const b = box.current;
     const c = current.current;
@@ -123,26 +140,26 @@ export function ThinkingLoader({
     const cut = room > 0 && full > room;
     r.toggleAttribute("data-cut", cut);
     b.style.width = `${cut ? room : full}px`;
-  };
+  }, []);
   useLayoutEffect(() => {
     const b = box.current;
     if (!b || still) return;
     if (!measured.current) b.style.transition = "none";
-    fit.current();
+    fit();
     if (!measured.current) {
       b.getBoundingClientRect();
       b.style.transition = "";
       measured.current = true;
     }
-  }, [shown.key, still]);
+  }, [shown.key, still, fit]);
   // A container that narrows or widens gets the label fitted again
   useEffect(() => {
     const parent = root.current?.parentElement;
     if (still || !parent || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => fit.current());
+    const ro = new ResizeObserver(() => fit());
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [still]);
+  }, [still, fit]);
 
   return (
     <span
@@ -161,7 +178,7 @@ export function ThinkingLoader({
       </style>
 
       <span className="ui-tlc__icon" aria-hidden="true">
-        <svg className="ui-tlc__spinner" viewBox="0 0 16 16">
+        <svg className="ui-tlc__spinner" viewBox="0 0 16 16" aria-hidden="true">
           {RAYS.map((i) => (
             <line
               key={i}
@@ -174,7 +191,7 @@ export function ThinkingLoader({
             />
           ))}
         </svg>
-        <svg className="ui-tlc__check" viewBox="0 0 16 16">
+        <svg className="ui-tlc__check" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3.5 8.4 6.6 11.3 12.5 4.9" pathLength={1} />
         </svg>
       </span>

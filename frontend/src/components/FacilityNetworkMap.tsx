@@ -52,7 +52,7 @@ export function FacilityNetworkMap({ facilities, predictions, transfers }: Facil
         </div>
 
         <div className="rounded-xl border border-white/[0.07] bg-[#0b0d13] overflow-hidden">
-          <svg viewBox="0 0 100 50" className="w-full h-36" role="img" aria-label="Facility redistribution topology map">
+          <svg viewBox="0 0 100 50" className="w-full h-36" role="group" aria-label="Facility redistribution topology map">
             <defs>
               <pattern id="obs-grid" width="8" height="8" patternUnits="userSpaceOnUse">
                 <path d="M 8 0 L 0 0 0 8" fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth="0.25" />
@@ -98,8 +98,30 @@ export function FacilityNetworkMap({ facilities, predictions, transfers }: Facil
               const color = h.hasCritical ? "#f87171" : h.hasStranded ? "#fbbf24" : "#34d399";
               const isSelected = fac.id === selectedId;
               return (
-                <g key={fac.id} className="cursor-pointer" onClick={() => setActiveId(fac.id)}>
-                  <circle cx={x} cy={y} r={isSelected ? 4.2 : 3.0} fill={color} fillOpacity="0.16" />
+                <g
+                  key={fac.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Select ${fac.name} (${fac.code})`}
+                  aria-pressed={isSelected}
+                  className="cursor-pointer focus-visible:outline-none"
+                  onClick={() => setActiveId(fac.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setActiveId(fac.id);
+                    }
+                  }}
+                >
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={isSelected ? 4.2 : 3.0}
+                    fill={color}
+                    fillOpacity="0.16"
+                    stroke={isSelected ? "#2dd4bf" : "none"}
+                    strokeWidth="0.35"
+                  />
                   <circle cx={x} cy={y} r="1.7" fill={color} stroke="#090a0e" strokeWidth="0.45" />
                   <text x={x} y={y - 3.2} textAnchor="middle" className="fill-zinc-200 text-[2.7px] font-mono font-semibold">
                     {fac.code}

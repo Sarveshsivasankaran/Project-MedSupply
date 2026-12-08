@@ -20,7 +20,7 @@ export function BatchInspectorModal({ prediction, onClose }: BatchInspectorModal
         role="dialog"
         aria-modal="true"
         aria-labelledby="batch-inspector-title"
-        className="relative z-10 w-full max-w-lg bezel-outer shadow-2xl focus:outline-none"
+        className="relative z-10 w-full max-w-lg bezel-outer shadow-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
       >
         <div className="bezel-core p-6 space-y-4">
           <div className="flex items-start justify-between gap-3">

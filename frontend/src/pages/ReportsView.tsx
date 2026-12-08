@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Brain, ClockCounterClockwise, DownloadSimple, Globe, Sparkle } from "@phosphor-icons/react";
-import { fetchFdaShortages } from "../engine/apiClient";
+import { fetchFdaShortages, OFFLINE_FDA_SHORTAGES } from "../engine/apiClient";
 import type { DashboardSnapshot, FdaShortageItem } from "../types/supply";
-import { downloadCsv } from "../utils/csvExport";
+import { downloadCsv, downloadTextFile } from "../utils/csvExport";
 import { LiquidButton } from "../components/ui/animateui/LiquidButton";
 
 interface ReportsViewProps {
@@ -13,11 +13,7 @@ interface ReportsViewProps {
 export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
   const [fdaFeed, setFdaFeed] = useState<{ source: string; items: FdaShortageItem[] }>({
     source: "offline-reference",
-    items: [
-      { generic_name: "Insulin Glargine", status: "Regional Tightness", availability: "Cold-chain allocation", therapeutic_category: "Endocrinology", updated: "WHO EML Reference" },
-      { generic_name: "Ceftriaxone Sodium Injection", status: "Active Monitoring", availability: "Lead time 3-5 days", therapeutic_category: "Anti-infective", updated: "WHO EML Reference" },
-      { generic_name: "Epinephrine 1mg/mL Ampoules", status: "Critical Buffer", availability: "Intermittent backorder", therapeutic_category: "Emergency Care", updated: "WHO EML Reference" },
-    ],
+    items: OFFLINE_FDA_SHORTAGES,
   });
 
   useEffect(() => {
@@ -31,13 +27,11 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
   }, []);
 
   const exportJsonReport = () => {
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `medsupply-intelligence-report-${snapshot.scenario_id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      `medsupply-intelligence-report-${snapshot.scenario_id}.json`,
+      JSON.stringify(snapshot, null, 2),
+      "application/json"
+    );
   };
 
   const exportAuditCsv = () => {
@@ -85,14 +79,14 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
             <span className="font-mono text-[11px] text-zinc-400">200-Path MC FEFO</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs" aria-label="Shortage fingerprints and domino risk table">
               <thead>
                 <tr className="border-b border-white/[0.08] text-zinc-400">
-                  <th className="py-2 pr-3 font-medium">Facility • Medicine</th>
-                  <th className="py-2 pr-3 font-medium">Fingerprint</th>
-                  <th className="py-2 pr-3 text-right font-medium">Domino Risk</th>
-                  <th className="py-2 pr-3 text-right font-medium">MC 7d Prob</th>
-                  <th className="py-2 font-medium">Diagnostic Guidance</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Facility • Medicine</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Fingerprint</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">Domino Risk</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">MC 7d Prob</th>
+                  <th scope="col" className="py-2 font-medium">Diagnostic Guidance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">

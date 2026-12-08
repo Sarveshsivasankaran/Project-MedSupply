@@ -45,12 +45,12 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs" aria-label="Facility medicine stock matrix">
               <thead>
                 <tr className="border-b border-white/[0.08] text-zinc-400">
-                  <th className="py-2 pr-3 font-medium">Medicine</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Medicine</th>
                   {snapshot.facilities.map((f) => (
-                    <th key={f.id} className="py-2 px-3 text-right font-mono font-medium">
+                    <th key={f.id} scope="col" className="py-2 px-3 text-right font-mono font-medium">
                       {f.code}
                     </th>
                   ))}
@@ -114,6 +114,7 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Filter inventory by facility"
                 value={facilityFilter}
                 onChange={(e) => setFacilityFilter(e.target.value)}
                 className="min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.08] px-3 text-xs text-zinc-100"
@@ -126,6 +127,7 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
                 ))}
               </select>
               <select
+                aria-label="Filter inventory by state"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="min-h-[40px] rounded-xl bg-[#0b0d13] border border-white/[0.08] px-3 text-xs text-zinc-100"
@@ -155,17 +157,17 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-left border-collapse text-xs" aria-label="Facility stock and FEFO runway ledger">
                 <thead>
                   <tr className="border-b border-white/[0.08] text-zinc-400">
-                    <th className="py-2 pr-3 font-medium">Medicine</th>
-                    <th className="py-2 pr-3 font-medium">Facility</th>
-                    <th className="py-2 pr-3 text-right font-medium">On Hand</th>
-                    <th className="py-2 pr-3 text-right font-medium">Burn/Day</th>
-                    <th className="py-2 pr-3 text-right font-medium">Runway</th>
-                    <th className="py-2 pr-3 font-medium">Earliest Expiry</th>
-                    <th className="py-2 pr-3 text-right font-medium">Stranded</th>
-                    <th className="py-2 text-right font-medium">Lots</th>
+                    <th scope="col" className="py-2 pr-3 font-medium">Medicine</th>
+                    <th scope="col" className="py-2 pr-3 font-medium">Facility</th>
+                    <th scope="col" className="py-2 pr-3 text-right font-medium">On Hand</th>
+                    <th scope="col" className="py-2 pr-3 text-right font-medium">Burn/Day</th>
+                    <th scope="col" className="py-2 pr-3 text-right font-medium">Runway</th>
+                    <th scope="col" className="py-2 pr-3 font-medium">Earliest Expiry</th>
+                    <th scope="col" className="py-2 pr-3 text-right font-medium">Stranded</th>
+                    <th scope="col" className="py-2 text-right font-medium">Lots</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">

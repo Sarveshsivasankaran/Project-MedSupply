@@ -66,7 +66,7 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
         aria-modal="true"
         aria-labelledby="stock-adjust-title"
         onSubmit={handleSubmit}
-        className="relative z-10 w-full max-w-md bezel-outer shadow-2xl focus:outline-none"
+        className="relative z-10 w-full max-w-md bezel-outer shadow-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
       >
         <div className="bezel-core p-6 space-y-4">
           <div className="flex items-center justify-between">
@@ -178,7 +178,7 @@ export function StockAdjustModal({ open, facilities, medicines, onClose, onSubmi
             />
           </div>
 
-          {error && <p className="text-xs text-rose-300 font-medium">{error}</p>}
+          {error && <p role="alert" className="text-xs text-rose-300 font-medium">{error}</p>}
 
           <div className="flex justify-end gap-2 pt-2">
             <LiquidButton variant="ghost" onClick={onClose}>

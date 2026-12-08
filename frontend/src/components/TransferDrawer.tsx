@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, CheckCircle, Snowflake, Sparkle, Truck, X } from "@phosphor-icons/react";
 import { explainTransferAi } from "../engine/apiClient";
@@ -15,26 +15,33 @@ interface TransferDrawerProps {
 }
 
 export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: TransferDrawerProps) {
-  const [aiBrief, setAiBrief] = useState<AiTransferBriefResponse | null>(null);
+  const [briefState, setBriefState] = useState<{
+    transferId: string;
+    brief: AiTransferBriefResponse | null;
+    error: string | null;
+  } | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
-  const [briefError, setBriefError] = useState<string | null>(null);
   const dialogRef = useModalA11y<HTMLElement>(Boolean(transfer), onClose);
 
-  useEffect(() => {
-    setAiBrief(null);
-    setBriefError(null);
-    setBriefLoading(false);
-  }, [transfer?.id]);
+  const matchedBrief =
+    briefState && transfer && briefState.transferId === transfer.id ? briefState : null;
+  const aiBrief = matchedBrief?.brief ?? null;
+  const briefError = matchedBrief?.error ?? null;
 
   const handleGenerateBrief = async () => {
     if (!transfer || briefLoading) return;
+    const targetId = transfer.id;
     setBriefLoading(true);
-    setBriefError(null);
+    setBriefState({ transferId: targetId, brief: null, error: null });
     try {
-      const res = await explainTransferAi(transfer.id, snapshot);
-      setAiBrief(res);
+      const res = await explainTransferAi(targetId, snapshot);
+      setBriefState({ transferId: targetId, brief: res, error: null });
     } catch (err) {
-      setBriefError(err instanceof Error ? err.message : "Unable to generate AI memo.");
+      setBriefState({
+        transferId: targetId,
+        brief: null,
+        error: err instanceof Error ? err.message : "Unable to generate AI memo.",
+      });
     } finally {
       setBriefLoading(false);
     }
@@ -61,7 +68,7 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 290, damping: 32 }}
-            className="relative z-10 w-full max-w-lg bg-[#0d0f15] border-l border-white/[0.1] p-6 overflow-y-auto flex flex-col justify-between focus:outline-none"
+            className="relative z-10 w-full max-w-lg bg-[#0d0f15] border-l border-white/[0.1] p-6 overflow-y-auto flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
           >
             <div>
               <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/[0.08]">
@@ -160,7 +167,7 @@ export function TransferDrawer({ transfer, snapshot, onClose, onDecision }: Tran
                       size="sm"
                     />
                   )}
-                  {briefError && <p className="text-xs text-rose-300">{briefError}</p>}
+                  {briefError && <p role="alert" className="text-xs text-rose-300">{briefError}</p>}
                   {aiBrief && !briefLoading && (
                     <div className="space-y-1.5">
                       <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">

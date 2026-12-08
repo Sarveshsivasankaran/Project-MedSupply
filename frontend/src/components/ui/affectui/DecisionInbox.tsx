@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /*
  * Decision Inbox (clean style) – open decisions with two quick answers each, in one white card, in a single self-contained file.
@@ -37,6 +37,13 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
   const [state, setState] = useState<Record<string, State>>(() =>
     Object.fromEntries(decisions.map((d) => [d.id, { open: !d.collapsed }])),
   );
+  const timersRef = useRef<number[]>([]);
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
   const patch = (id: string, next: Partial<State>) => setState((s) => ({ ...s, [id]: { ...s[id], ...next } }));
 
   const open = decisions.filter((d) => !state[d.id]?.answered).length;
@@ -51,7 +58,7 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
     patch(d.id, { answered: answer === "primary" ? d.primary : d.secondary });
     onDecide?.(d, answer);
     // Show the confirmation for a moment, then fold the row away and open the next folded one
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setState((s) => {
         const next = { ...s, [d.id]: { ...s[d.id], gone: true } };
         const folded = decisions.find((x) => x.id !== d.id && !next[x.id]?.open && !next[x.id]?.answered);
@@ -59,6 +66,7 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
         return next;
       });
     }, 1100);
+    timersRef.current.push(timer);
   };
 
   return (
@@ -95,11 +103,11 @@ export function DecisionInbox({ decisions, onDecide, className }: DecisionInboxP
                         {d.title}
                       </p>
                     ) : (
-                      <button type="button" className="ui-dic__title ui-dic__title--folded" dir="auto" title={d.title} onClick={() => patch(d.id, { open: true })}>
+                      <button type="button" aria-expanded={false} className="ui-dic__title ui-dic__title--folded" dir="auto" title={d.title} onClick={() => patch(d.id, { open: true })}>
                         {d.title}
                       </button>
                     )}
-                    <div className="ui-dic__body" data-open={s.open || undefined}>
+                    <div className="ui-dic__body" data-open={s.open || undefined} inert={!s.open}>
                       <div className="ui-dic__body-inner">
                         {d.detail && (
                           <p className="ui-dic__detail" dir="auto">

@@ -70,11 +70,10 @@ export interface ForecastPoint {
   day: number;
   label: string;
   projected_stock: number;
-  lower_bound: floatOrNum;
-  upper_bound: floatOrNum;
+  lower_bound: number;
+  upper_bound: number;
   safety_threshold: number;
 }
-type floatOrNum = number;
 
 export interface StockoutPrediction {
   facility_id: string;
@@ -164,7 +163,7 @@ export interface ProcurementRecommendation {
   facility_name: string;
   current_stock: number;
   inbound_transfer_units: number;
-  daily_demand: floatOrNum;
+  daily_demand: number;
   reorder_point: number;
   safety_stock: number;
   service_level_pct: number;

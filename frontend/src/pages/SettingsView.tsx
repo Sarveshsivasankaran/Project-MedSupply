@@ -26,6 +26,7 @@ export function SettingsView({ config, soundEnabled, onChange, onReset }: Settin
             min={3}
             max={21}
             step={1}
+            prefix=""
             suffix="d"
             soundEnabled={soundEnabled}
             onChange={(v) => onChange({ ...config, safety_buffer_days: v })}
@@ -37,6 +38,7 @@ export function SettingsView({ config, soundEnabled, onChange, onReset }: Settin
             min={5}
             max={25}
             step={1}
+            prefix=""
             suffix="d"
             soundEnabled={soundEnabled}
             onChange={(v) => onChange({ ...config, donor_min_buffer_days: v })}
@@ -48,6 +50,7 @@ export function SettingsView({ config, soundEnabled, onChange, onReset }: Settin
             min={10}
             max={90}
             step={5}
+            prefix=""
             suffix="d"
             soundEnabled={soundEnabled}
             onChange={(v) => onChange({ ...config, expiry_warning_days: v })}

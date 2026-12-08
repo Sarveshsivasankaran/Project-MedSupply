@@ -13,7 +13,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
-[![Pytest](https://img.shields.io/badge/Pytest-16%2F16%20Passing-22C55E)](#verification--tests)
+[![Pytest](https://img.shields.io/badge/Pytest-20%2F20%20Passing-22C55E)](#verification--tests)
 [![AI](https://img.shields.io/badge/GenAI-Shadow--Qwen%20Copilot-2dd4bf)](#shadow-qwen-ai-integration)
 [![License](https://img.shields.io/badge/License-MIT-zinc)](#license)
 
@@ -272,21 +272,26 @@ Project-MedSupply/
 │   ├── app/
 │   │   ├── main.py             # FastAPI app + optimization & Shadow-Qwen AI routes
 │   │   ├── models.py           # Pydantic v2 telemetry, optimization & AI contracts
-│   │   ├── engine.py           # Holt-Winters, HiGHS LP redistribution, EOQ & digital twin
+│   │   ├── engine.py           # State lifecycle, FEFO lot deduction & multi-day digital twin
+│   │   ├── optimizer.py        # Holt-Winters, HiGHS LP redistribution, EOQ & causal briefs
+│   │   ├── ingestion.py        # CWE-1236 CSV sanitization & induced telemetry builders
 │   │   ├── intelligence.py     # 200-path MC FEFO, CUSUM, Fingerprinter, Domino SIS, VRP
-│   │   ├── ai_copilot.py       # Shadow-Qwen client + grounded offline fallbacks
+│   │   ├── ai_copilot.py       # Hardened HTTPS Shadow-Qwen client + grounded fallbacks
 │   │   └── data_seed.py        # NET-3X3 benchmark & WHO EML Regional (6x8) datasets
 │   ├── tests/
-│   │   └── test_engine.py      # 16 pytest integration, security, concurrency & AI tests
+│   │   └── test_engine.py      # 20 pytest integration, security, SSRF, concurrency & AI tests
+│   ├── pyproject.toml
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/         # AiCopilotModal, TransferDrawer, FloatingNavIsland, ErrorBoundary, ui/{...}
+│   │   ├── components/         # AiCopilotModal, TransferDrawer, workflow/{...}, __tests__/uiA11y.test.tsx
+│   │   ├── hooks/              # useSupplyWorkspace.ts state, polling & lifecycle hook
 │   │   ├── pages/              # DashboardView, WorkflowView, RedistributionView, ReportsView, ...
-│   │   ├── engine/             # apiClient.ts + localEngine.ts + __tests__/engineAndSecurity.test.ts
+│   │   ├── engine/             # apiClient.ts, localEngine.ts, forecastMath.ts, seedDatasets.ts, __tests__/
 │   │   ├── types/supply.ts     # Shared TypeScript interfaces mirroring backend models
-│   │   ├── utils/              # csvExport.ts (CWE-1236 safe), useModalA11y.ts, cx.ts
+│   │   ├── utils/              # csvExport.ts (CWE-1236 safe), useModalA11y.ts (focus trap), cx.ts
 │   │   └── App.tsx
+│   ├── eslint.config.js        # ESLint 9 + jsx-a11y + react-hooks static quality gate
 │   └── package.json
 ├── docs/assets/                # PNG partner logos + compressed WebP website snapshots
 ├── .env.example                # Non-secret Shadow-Qwen config template
@@ -341,15 +346,17 @@ Open `http://127.0.0.1:5173`.
 
 ## Verification & Tests
 
-Run both verification suites (backend pytest: 16 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula sanitization, security headers, concurrency, multi-turn AI context actions, and mocked Shadow-Qwen paths; frontend Vitest: 4 tests covering `LocalSupplyEngine` parity and CWE-1236 CSV escaping):
+Run both verification suites (backend pytest: 20 tests covering HiGHS LP matching, FEFO expiry rescue, counterfactual twin, CSV/formula bypass sanitization, SSRF guards, HTTP validation, security headers, concurrency, multi-turn AI context actions, and mocked Shadow-Qwen paths; frontend Vitest: 11 tests covering `LocalSupplyEngine` parity, CWE-1236 CSV escaping, focus trapping, `DecisionInbox` ARIA/inert, and `BenchoTactileSlider` keyboard semantics):
 
 ```bash
-# Backend suite (16 tests)
+# Backend suite (20 tests, 0 warnings)
 cd backend
 python -m pytest -v
 
-# Frontend unit & security suite (4 tests)
+# Frontend lint, typecheck, and unit/accessibility suite (11 tests)
 cd frontend
+npm run lint
+npm run typecheck
 npm test
 ```
 

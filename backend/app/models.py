@@ -1,4 +1,4 @@
-"""Pydantic domain models for Project MedSupply."""
+"""Pydantic domain and API models for Project MedSupply."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class Facility(BaseModel):
+    """Clinical care facility node with geographic coordinates and cold-chain capacity."""
+
     id: str
     name: str
     code: str
@@ -21,6 +23,8 @@ class Facility(BaseModel):
 
 
 class Medicine(BaseModel):
+    """Tracked essential medicine catalog item with SLA criticality and holding costs."""
+
     id: str
     name: str
     generic_name: str
@@ -36,6 +40,8 @@ class Medicine(BaseModel):
 
 
 class InventoryBatch(BaseModel):
+    """FEFO inventory lot tracked by remaining quantity and shelf-life days."""
+
     batch_id: str
     facility_id: str
     medicine_id: str
@@ -46,6 +52,8 @@ class InventoryBatch(BaseModel):
 
 
 class ConsumptionProfile(BaseModel):
+    """30-day rolling historical consumption profile for demand forecasting."""
+
     facility_id: str
     medicine_id: str
     daily_history: list[float]
@@ -53,6 +61,8 @@ class ConsumptionProfile(BaseModel):
 
 
 class SimulationConfig(BaseModel):
+    """Interactive What-If simulation parameters for scenario stress testing."""
+
     scenario_id: Literal["challenge", "regional", "induced"] = "challenge"
     surge_facility_id: Optional[str] = None
     surge_pct: float = Field(0.0, ge=0.0, le=200.0)
@@ -64,6 +74,8 @@ class SimulationConfig(BaseModel):
 
 
 class ForecastPoint(BaseModel):
+    """Single day projection with confidence interval bounds along the 14-day horizon."""
+
     day: int
     label: str
     projected_stock: float
@@ -73,6 +85,8 @@ class ForecastPoint(BaseModel):
 
 
 class StockoutPrediction(BaseModel):
+    """Predictive risk, FEFO wastage, CUSUM, and contagion diagnostics per facility-SKU pair."""
+
     facility_id: str
     facility_name: str
     facility_code: str
@@ -94,7 +108,6 @@ class StockoutPrediction(BaseModel):
     stranded_expiry_units: int
     batches: list[InventoryBatch]
     forecast_series: list[ForecastPoint]
-    # ShelfWatch-inspired probabilistic FEFO & diagnostic metrics
     mc_prob_7d: float = 0.0
     mc_prob_14d: float = 0.0
     p10_days: Optional[float] = None
@@ -110,6 +123,8 @@ class StockoutPrediction(BaseModel):
 
 
 class TransferProposal(BaseModel):
+    """HiGHS LP-recommended inter-facility FEFO transfer with counterfactual evidence."""
+
     id: str
     medicine_id: str
     medicine_name: str
@@ -141,6 +156,8 @@ class TransferProposal(BaseModel):
 
 
 class ConsolidatedRoute(BaseModel):
+    """Multi-stop VRP courier chain grouping shared-origin inter-facility transfers."""
+
     id: str
     origin_code: str
     origin_name: str
@@ -154,6 +171,8 @@ class ConsolidatedRoute(BaseModel):
 
 
 class ProcurementRecommendation(BaseModel):
+    """Dual-variance safety stock and EOQ supplier purchase recommendation."""
+
     id: str
     medicine_id: str
     medicine_name: str
@@ -175,6 +194,8 @@ class ProcurementRecommendation(BaseModel):
 
 
 class AiDecisionBrief(BaseModel):
+    """Structured operational briefing card surfaced on the overview command gate."""
+
     id: str
     severity: Literal["critical", "warning", "info", "opportunity"]
     category: Literal["stockout", "redistribution", "expiry", "procurement"]
@@ -188,6 +209,8 @@ class AiDecisionBrief(BaseModel):
 
 
 class AuditLogEntry(BaseModel):
+    """Immutable workflow event log entry for human decisions and simulation steps."""
+
     id: str
     timestamp: str
     action_type: Literal[
@@ -209,6 +232,8 @@ class AuditLogEntry(BaseModel):
 
 
 class InTransitShipment(BaseModel):
+    """Active or delivered inter-facility courier transfer tracked across simulation days."""
+
     id: str
     transfer_id: str
     medicine_id: str
@@ -225,6 +250,8 @@ class InTransitShipment(BaseModel):
 
 
 class PendingPurchaseOrder(BaseModel):
+    """Placed supplier order tracked through lead-time arrival into FEFO inventory."""
+
     id: str
     po_id: str
     medicine_id: str
@@ -239,6 +266,8 @@ class PendingPurchaseOrder(BaseModel):
 
 
 class DailyTimelinePoint(BaseModel):
+    """Daily comparison point between AI-managed inventory and the unmitigated baseline twin."""
+
     day: int
     label: str
     ai_total_stock: int
@@ -250,6 +279,8 @@ class DailyTimelinePoint(BaseModel):
 
 
 class WorkflowTwinMetrics(BaseModel):
+    """Cumulative Digital Twin metrics contrasting AI mitigation against unmitigated baseline."""
+
     current_day: int
     sim_date: str
     ai_stockout_events: int
@@ -268,6 +299,8 @@ class WorkflowTwinMetrics(BaseModel):
 
 
 class ImpactSummary(BaseModel):
+    """Executive KPI summary of stockout mitigation, expiry rescue, and cost savings."""
+
     total_medicines_tracked: int
     total_facilities: int
     at_risk_stockout_count: int
@@ -283,7 +316,9 @@ class ImpactSummary(BaseModel):
 
 
 class DashboardSnapshot(BaseModel):
-    scenario_id: str
+    """Complete immutable workspace telemetry snapshot returned by engine endpoints."""
+
+    scenario_id: Literal["challenge", "regional", "induced"]
     scenario_name: str
     generated_at: str
     config: SimulationConfig
@@ -303,6 +338,8 @@ class DashboardSnapshot(BaseModel):
 
 
 class StockAdjustRequest(BaseModel):
+    """Validated manual stock receipt or drawdown request."""
+
     facility_id: str = Field(..., min_length=1, max_length=64)
     medicine_id: str = Field(..., min_length=1, max_length=64)
     delta_units: int = Field(..., ge=-100_000, le=100_000)
@@ -311,14 +348,20 @@ class StockAdjustRequest(BaseModel):
 
 
 class ActionDecisionRequest(BaseModel):
+    """Decision payload for approving or dismissing a transfer or procurement recommendation."""
+
     decision: Literal["approve", "dismiss"]
 
 
 class AdvanceDayRequest(BaseModel):
+    """Request to step the simulation twin forward by 1–30 days."""
+
     days: int = Field(1, ge=1, le=30)
 
 
 class InduceRow(BaseModel):
+    """Normalized hospital inventory telemetry record ingested via CSV or AI extraction."""
+
     facility_code: str = Field(..., min_length=1, max_length=32)
     facility_name: Optional[str] = Field(default=None, max_length=120)
     medicine_name: str = Field(..., min_length=1, max_length=120)
@@ -331,29 +374,39 @@ class InduceRow(BaseModel):
 
 
 class InduceDataRequest(BaseModel):
+    """Batch CSV or structured JSON hospital telemetry ingestion request."""
+
     dataset_name: str = Field("Induced Real-World Hospital Telemetry", min_length=1, max_length=120)
     csv_text: Optional[str] = Field(default=None, max_length=250_000)
     rows: Optional[list[InduceRow]] = Field(default=None, max_length=500)
 
 
 class AiChatTurn(BaseModel):
+    """Single historical user or assistant turn passed to the multi-turn Supply Copilot."""
+
     role: Literal["user", "assistant"]
     content: str = Field(..., min_length=1, max_length=2000)
 
 
 class AiSuggestedAction(BaseModel):
+    """Grounded, ID-validated action button suggested by the Supply Copilot."""
+
     action_type: Literal["approve_transfer", "approve_po", "navigate", "advance_day"]
     target_id: str = Field(..., max_length=80)
     label: str = Field(..., max_length=100)
 
 
 class AiCopilotRequest(BaseModel):
+    """Context-aware AI Supply Copilot query payload."""
+
     question: str = Field(..., min_length=2, max_length=1200)
     active_tab: str = Field("dashboard", max_length=32)
     history: list[AiChatTurn] = Field(default_factory=list, max_length=10)
 
 
 class AiCopilotResponse(BaseModel):
+    """Response from the AI Supply Copilot with mode indicator and grounded actions."""
+
     answer: str
     mode: Literal["shadow-qwen", "grounded-fallback"]
     model: str
@@ -362,6 +415,8 @@ class AiCopilotResponse(BaseModel):
 
 
 class AiTransferBriefResponse(BaseModel):
+    """Audit-ready authorization briefing generated for a proposed transfer."""
+
     transfer_id: str
     brief: str
     mode: Literal["shadow-qwen", "grounded-fallback"]
@@ -370,15 +425,18 @@ class AiTransferBriefResponse(BaseModel):
 
 
 class AiUnstructuredParseRequest(BaseModel):
+    """Unstructured clinical text payload for LLM or regex telemetry extraction."""
+
     raw_text: str = Field(..., min_length=4, max_length=12000)
     dataset_name: str = Field("AI-Extracted Clinical Supply Telemetry", min_length=1, max_length=120)
     induce_immediately: bool = True
 
 
 class AiUnstructuredParseResponse(BaseModel):
+    """Parsed telemetry rows and optional updated engine snapshot."""
+
     parsed_rows: list[InduceRow]
     mode: Literal["shadow-qwen", "grounded-fallback"]
     model: str
     fallback_reason: Optional[str] = None
     snapshot: Optional[DashboardSnapshot] = None
-

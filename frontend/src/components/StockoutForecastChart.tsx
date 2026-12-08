@@ -49,15 +49,17 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
   const yPos = (val: number) => PAD.top + plotH - (Math.min(maxStock, Math.max(0, val)) / maxStock) * plotH;
 
   const leadRiskPred = displayed[0];
-  const criticalPoint = useMemo(() => {
-    if (!leadRiskPred || leadRiskPred.days_to_stockout > 14) return null;
-    const d = Math.min(13.2, Math.max(1.2, leadRiskPred.days_to_stockout));
-    return {
-      x: xPos(d),
-      y: yPos(0),
-      days: leadRiskPred.days_to_stockout,
-    };
-  }, [leadRiskPred, maxStock]);
+  const criticalPoint =
+    !leadRiskPred || leadRiskPred.days_to_stockout > 14
+      ? null
+      : (() => {
+          const d = Math.min(13.2, Math.max(1.2, leadRiskPred.days_to_stockout));
+          return {
+            x: PAD.left + (d / 14) * plotW,
+            y: PAD.top + plotH,
+            days: leadRiskPred.days_to_stockout,
+          };
+        })();
 
   const xTicks = [0, 3, 7, 10, 14];
   const yTicks = [0, Math.round(maxStock * 0.25), Math.round(maxStock * 0.5), Math.round(maxStock * 0.75), maxStock];
@@ -154,9 +156,22 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
                       cy={yPos(pt.projected_stock)}
                       r={hoverIdx === pIdx ? 4.4 : 2.6}
                       fill={color}
-                      className="cursor-pointer transition-all"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${pred.medicine_name.split("(")[0].trim()} ${pt.label}: ${pt.projected_stock} units`}
+                      className="cursor-pointer transition-all focus-visible:outline-none focus-visible:stroke-white"
                       onMouseEnter={() => setHoverIdx(pIdx)}
                       onMouseLeave={() => setHoverIdx(null)}
+                      onFocus={() => setHoverIdx(pIdx)}
+                      onBlur={() => setHoverIdx(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setHoverIdx((prev) => (prev === pIdx ? null : pIdx));
+                        } else if (e.key === "Escape") {
+                          setHoverIdx(null);
+                        }
+                      }}
                     />
                   ))}
                 </g>

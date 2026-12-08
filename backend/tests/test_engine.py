@@ -309,7 +309,7 @@ def test_concurrent_engine_requests_thread_safety():
 def test_mocked_live_shadow_qwen_copilot_memo_and_parser(monkeypatch):
     client.post("/api/reset?scenario=challenge")
     reset_shadow_backoff()
-    monkeypatch.setenv("SHADOW_API_BASE_URL", "https://mock-shadow.local/v1")
+    monkeypatch.setenv("SHADOW_API_BASE_URL", "https://mock-shadow.example/v1")
     monkeypatch.setenv("SHADOW_API_MODEL", "shadow-qwen")
     monkeypatch.setenv("SHADOW_API_KEY", "test-mock-token")
 
@@ -410,6 +410,145 @@ def test_ai_copilot_multi_turn_context_and_suggested_actions():
             assert act["target_id"] in rec_trf_ids
         elif act["action_type"] == "approve_po":
             assert act["target_id"] in rec_po_ids
+
+
+def test_procurement_lifecycle_idempotency_and_dismissal():
+    client.post("/api/reset?scenario=challenge")
+    snap = client.get("/api/snapshot").json()
+    target_po = snap["procurements"][0]
+
+    approve_res = client.post(f"/api/procurements/{target_po['id']}/decision", json={"decision": "approve"})
+    assert approve_res.status_code == 200
+    after_approve = approve_res.json()
+    assert after_approve["workflow_metrics"]["pending_po_count"] == 1
+
+    # Re-approving the same PO must be idempotent without duplicating pending orders
+    dup_res = client.post(f"/api/procurements/{target_po['id']}/decision", json={"decision": "approve"})
+    assert dup_res.status_code == 200
+    assert dup_res.json()["workflow_metrics"]["pending_po_count"] == 1
+
+    # Advance through supplier lead time to verify PO arrival credits a 180d batch
+    adv = client.post("/api/advance-day", json={"days": target_po["lead_time_days"]}).json()
+    assert adv["workflow_metrics"]["received_po_count"] == 1
+    assert any(e["action_type"] == "po_received" for e in adv["audit_log"])
+
+    # Test PO dismissal flow on a remaining recommendation
+    second_po = next(p for p in adv["procurements"] if p["status"] == "recommended")
+    dismiss_res = client.post(f"/api/procurements/{second_po['id']}/decision", json={"decision": "dismiss"})
+    assert dismiss_res.status_code == 200
+    assert next(p for p in dismiss_res.json()["procurements"] if p["id"] == second_po["id"])["status"] == "dismissed"
+
+
+def test_transfer_dismissal_and_manual_stock_adjustment():
+    client.post("/api/reset?scenario=challenge")
+    snap = client.get("/api/snapshot").json()
+    trf = snap["transfers"][0]
+
+    dis = client.post(f"/api/transfers/{trf['id']}/decision", json={"decision": "dismiss"}).json()
+    assert next(t for t in dis["transfers"] if t["id"] == trf["id"])["status"] == "dismissed"
+    assert any(e["action_type"] == "transfer_dismissed" for e in dis["audit_log"])
+
+    # Positive receipt + FEFO negative drawdown
+    inc = client.post(
+        "/api/inventory/adjust",
+        json={"facility_id": "fac-a", "medicine_id": "med-x", "delta_units": 25, "expiry_days": 60, "reason": "Emergency loan"},
+    )
+    assert inc.status_code == 200
+    preds_after_inc = {(p["facility_id"], p["medicine_id"]): p for p in inc.json()["predictions"]}
+    assert preds_after_inc[("fac-a", "med-x")]["current_stock"] == 30
+
+    dec = client.post(
+        "/api/inventory/adjust",
+        json={"facility_id": "fac-a", "medicine_id": "med-x", "delta_units": -5, "expiry_days": 60, "reason": "Audit write-off"},
+    )
+    assert dec.status_code == 200
+    preds_after_dec = {(p["facility_id"], p["medicine_id"]): p for p in dec.json()["predictions"]}
+    assert preds_after_dec[("fac-a", "med-x")]["current_stock"] == 25
+
+    bad_adj = client.post(
+        "/api/inventory/adjust",
+        json={"facility_id": "missing-fac", "medicine_id": "med-x", "delta_units": 5, "expiry_days": 60},
+    )
+    assert bad_adj.status_code == 400
+
+
+def test_http_validation_error_bounds_and_cors_preflight():
+    client.post("/api/reset?scenario=challenge")
+    assert client.get("/api/snapshot?scenario=induced").status_code == 400
+    assert client.post("/api/transfers/does-not-exist/decision", json={"decision": "approve"}).status_code == 404
+    assert client.post("/api/procurements/does-not-exist/decision", json={"decision": "dismiss"}).status_code == 404
+    assert client.post("/api/advance-day", json={"days": 31}).status_code == 422
+    assert client.post("/api/simulate", json={"scenario_id": "challenge", "surge_pct": 250}).status_code == 422
+    assert client.post("/api/inventory/adjust", json={"facility_id": "", "medicine_id": "med-x", "delta_units": 5}).status_code == 422
+    assert client.post("/api/ai/induce-text", json={"raw_text": "bad", "induce_immediately": False}).status_code == 422
+
+    ok_pre = client.options(
+        "/api/induce",
+        headers={
+            "Origin": "http://127.0.0.1:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+    assert ok_pre.status_code == 200
+    assert ok_pre.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+
+    bad_pre = client.options(
+        "/api/induce",
+        headers={
+            "Origin": "https://untrusted-evil.example",
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+    assert bad_pre.status_code == 400
+    assert bad_pre.headers.get("access-control-allow-origin") is None
+
+
+def test_advanced_csv_injection_bypasses_and_ssrf_guards(monkeypatch):
+    tricky_csv = "\ufefffacility_code,facility_name,medicine_name,current_stock,daily_consumption,expiry_days\n"
+    tricky_csv += '"  =CMD|calc",\u200b+Spoofed,\x00-Evil\n=1+1,10,2.0,30\n'
+    tricky_csv += "＝FAC-TWO,Clean Hospital,＠Insulin,140,2.0,15"
+
+    res = client.post("/api/induce", json={"dataset_name": "=CMD|bad", "csv_text": tricky_csv})
+    assert res.status_code == 200
+    snap = res.json()
+    assert not snap["scenario_name"].startswith("=")
+    for fac in snap["facilities"]:
+        assert not fac["code"].startswith(("=", "+", "-", "@", "\ufeff", "\u200b", "＝"))
+        assert not fac["name"].startswith(("=", "+", "-", "@", "\ufeff", "\u200b"))
+    for med in snap["medicines"]:
+        assert not med["name"].startswith(("=", "+", "-", "@")) and "\n" not in med["name"]
+
+    # Reject NaN / Inf and blank-line DoS payloads
+    nan_res = client.post(
+        "/api/induce",
+        json={"dataset_name": "NaN", "csv_text": "facility_code,medicine_name,current_stock,daily_consumption,expiry_days\nFAC-A,Med,10,nan,30"},
+    )
+    assert nan_res.status_code == 400
+
+    blank_dos = "facility_code,medicine_name,current_stock\n" + (",\n" * 1005)
+    assert client.post("/api/induce", json={"dataset_name": "Blank DoS", "csv_text": blank_dos}).status_code == 400
+
+    # SSRF guards must reject insecure HTTP, metadata IPs, private IPs, userinfo & queries without opening network
+    from app.ai_copilot import call_shadow_chat
+    for bad_url in (
+        "http://remote-llm.example/v1",
+        "https://169.254.169.254/latest/meta-data",
+        "https://10.0.0.5/v1",
+        "https://127.0.0.1/v1",
+        "https://user:pass@valid.example/v1",
+        "https://valid.example/v1?x=1#frag",
+        "https://metadata.google.internal/v1",
+    ):
+        reset_shadow_backoff()
+        monkeypatch.setenv("SHADOW_API_BASE_URL", bad_url)
+        monkeypatch.setenv("SHADOW_API_KEY", "mock-secret")
+        reply, err = call_shadow_chat([{"role": "user", "content": "hi"}])
+        assert reply is None
+        assert "Invalid or restricted" in str(err)
+    reset_shadow_backoff()
+    client.post("/api/reset?scenario=challenge")
+
 
 
 

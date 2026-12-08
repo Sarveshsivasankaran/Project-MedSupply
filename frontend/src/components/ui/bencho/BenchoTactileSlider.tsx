@@ -8,6 +8,7 @@ interface BenchoTactileSliderProps {
   max: number;
   step?: number;
   suffix?: string;
+  prefix?: string;
   soundEnabled?: boolean;
   onChange: (value: number) => void;
 }
@@ -22,23 +23,28 @@ export function BenchoTactileSlider({
   max,
   step = 1,
   suffix = "",
+  prefix = "+",
   soundEnabled = false,
   onChange,
 }: BenchoTactileSliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [visualPct, setVisualPct] = useState(((value - min) / Math.max(1, max - min)) * 100);
   const targetPct = ((value - min) / Math.max(1, max - min)) * 100;
+  const [visualPct, setVisualPct] = useState(targetPct);
   const velRef = useRef(0);
-  const curRef = useRef(visualPct);
+  const curRef = useRef(targetPct);
 
   useEffect(() => {
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      curRef.current = targetPct;
-      setVisualPct(targetPct);
-      return;
-    }
     let raf = 0;
+    if (reduced) {
+      raf = requestAnimationFrame(() => {
+        curRef.current = targetPct;
+        velRef.current = 0;
+        setVisualPct(targetPct);
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+
     let last = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(2.5, (now - last) / 16.6667);
@@ -64,22 +70,20 @@ export function BenchoTactileSlider({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const raw = min + ratio * (max - min);
-    const snapped = Math.round(raw / step) * step;
+    const snapped = Math.round((min + ratio * (max - min)) / step) * step;
     if (snapped !== value) {
       playBenchoTick(soundEnabled, 520 + ratio * 240);
       onChange(snapped);
     }
   };
 
+  const displayText = `${prefix}${value}${suffix}`;
+
   return (
     <div className="space-y-2 select-none">
       <div className="flex items-center justify-between text-xs">
         <span className="text-zinc-300 font-medium">{label}</span>
-        <span className="font-mono font-semibold text-teal-300">
-          +{value}
-          {suffix}
-        </span>
+        <span className="font-mono font-semibold text-teal-300">{displayText}</span>
       </div>
       <div
         ref={trackRef}
@@ -89,9 +93,28 @@ export function BenchoTactileSlider({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
+        aria-valuetext={displayText}
         onKeyDown={(e) => {
-          if (e.key === "ArrowRight" || e.key === "ArrowUp") onChange(Math.min(max, value + step));
-          if (e.key === "ArrowLeft" || e.key === "ArrowDown") onChange(Math.max(min, value - step));
+          const bigStep = step * 2;
+          if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+            e.preventDefault();
+            onChange(Math.min(max, value + step));
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+            e.preventDefault();
+            onChange(Math.max(min, value - step));
+          } else if (e.key === "PageUp") {
+            e.preventDefault();
+            onChange(Math.min(max, value + bigStep));
+          } else if (e.key === "PageDown") {
+            e.preventDefault();
+            onChange(Math.max(min, value - bigStep));
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            onChange(min);
+          } else if (e.key === "End") {
+            e.preventDefault();
+            onChange(max);
+          }
         }}
         onPointerDown={(e) => {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -100,15 +123,13 @@ export function BenchoTactileSlider({
         onPointerMove={(e) => {
           if (e.buttons === 1) updateFromClientX(e.clientX);
         }}
-        className="relative h-8 rounded-xl bg-[#0b0d13] border border-white/[0.08] overflow-hidden cursor-ew-resize flex items-center px-1"
+        className="relative h-8 rounded-xl bg-[#0b0d13] border border-white/[0.08] overflow-hidden cursor-ew-resize flex items-center px-1 focus-visible:ring-2 focus-visible:ring-teal-400/70"
       >
         <div
           className="h-6 rounded-lg bg-teal-400/20 border-r-2 border-teal-400 transition-colors"
           style={{ width: `${Math.max(4, visualPct)}%` }}
         />
-        <span className="pointer-events-none absolute right-2.5 font-mono text-[10px] text-zinc-400">
-          drag
-        </span>
+        <span className="pointer-events-none absolute right-2.5 font-mono text-[10px] text-zinc-400">drag</span>
       </div>
     </div>
   );

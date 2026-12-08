@@ -10,8 +10,8 @@ interface DashboardViewProps {
   snapshot: DashboardSnapshot;
   onNavigate: (tab: NavTab) => void;
   onApproveTransfer: (id: string) => void;
-  onDismissTransfer: (id: string) => void;
   onApproveProcurement: (id: string) => void;
+  onDismissProcurement: (id: string) => void;
   onInspectTransfer: (transfer: TransferProposal) => void;
   onInspectPrediction: (pred: StockoutPrediction) => void;
 }
@@ -20,8 +20,8 @@ export function DashboardView({
   snapshot,
   onNavigate,
   onApproveTransfer,
-  onDismissTransfer,
   onApproveProcurement,
+  onDismissProcurement,
   onInspectTransfer,
   onInspectPrediction,
 }: DashboardViewProps) {
@@ -44,8 +44,8 @@ export function DashboardView({
           <AiDecisionHub
             snapshot={snapshot}
             onApproveTransfer={onApproveTransfer}
-            onDismissTransfer={onDismissTransfer}
             onApproveProcurement={onApproveProcurement}
+            onDismissProcurement={onDismissProcurement}
             onInspectTransfer={onInspectTransfer}
             onNavigate={onNavigate}
           />

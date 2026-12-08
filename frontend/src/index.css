@@ -21,7 +21,10 @@
     --aui-surface: #141720;
     --aui-ink: rgba(244, 244, 245, 0.94);
     --aui-muted: rgba(161, 161, 170, 0.85);
-    --aui-placeholder: rgba(113, 113, 122, 0.7);
+    --aui-placeholder: rgba(161, 161, 170, 0.85);
+    --aui-overlay: #191d28;
+    --aui-blue: #2dd4bf;
+    --aui-purple: #2dd4bf;
     --aui-border: rgba(255, 255, 255, 0.08);
     --aui-subtle: rgba(255, 255, 255, 0.035);
     --aui-primary: #2dd4bf;
@@ -115,8 +118,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    animation: none !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

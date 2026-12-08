@@ -7,8 +7,8 @@ import { LiquidButton } from "./ui/animateui/LiquidButton";
 interface AiDecisionHubProps {
   snapshot: DashboardSnapshot;
   onApproveTransfer: (id: string) => void;
-  onDismissTransfer: (id: string) => void;
   onApproveProcurement: (id: string) => void;
+  onDismissProcurement: (id: string) => void;
   onInspectTransfer: (transfer: TransferProposal) => void;
   onNavigate: (tab: NavTab) => void;
 }
@@ -16,8 +16,8 @@ interface AiDecisionHubProps {
 export function AiDecisionHub({
   snapshot,
   onApproveTransfer,
-  onDismissTransfer,
   onApproveProcurement,
+  onDismissProcurement,
   onInspectTransfer,
   onNavigate,
 }: AiDecisionHubProps) {
@@ -111,7 +111,7 @@ export function AiDecisionHub({
             } else if (d.id.startsWith("po:")) {
               const id = d.id.slice(3);
               if (answer === "primary") onApproveProcurement(id);
-              else onDismissTransfer(id);
+              else onDismissProcurement(id);
             }
           }}
         />

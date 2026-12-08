@@ -42,10 +42,19 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
           return (
             <div key={`${p.facility_id}-${p.medicine_id}`} className="bezel-outer">
               <SpotlightCard
+                role="button"
+                tabIndex={0}
+                aria-label={`Inspect lots for ${p.medicine_name} at ${p.facility_code}`}
                 onClick={() => onInspectPrediction(p)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onInspectPrediction(p);
+                  }
+                }}
                 spotlightColor={isCritical ? "rgba(248, 113, 113, 0.2)" : "rgba(45, 212, 191, 0.18)"}
                 intensity={0.13}
-                className="h-full p-5 cursor-pointer flex flex-col justify-between gap-3"
+                className="h-full p-5 cursor-pointer flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -82,7 +91,12 @@ export function PredictionsView({ snapshot, onInspectPrediction }: PredictionsVi
                     )}
                   </div>
 
-                  <svg viewBox="0 0 220 64" className="w-full h-14 mt-2.5">
+                  <svg
+                    viewBox="0 0 220 64"
+                    className="w-full h-14 mt-2.5"
+                    role="img"
+                    aria-label={`14-day projected depletion curve for ${p.medicine_name} at ${p.facility_code}`}
+                  >
                     <polyline
                       fill="none"
                       stroke="rgba(255,255,255,0.12)"

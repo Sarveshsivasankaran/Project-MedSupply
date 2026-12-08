@@ -157,6 +157,7 @@ export function FloatingNavIsland({
             <button
               type="button"
               onClick={onOpenCommandPalette}
+              aria-label="Open Command Palette (Ctrl+K)"
               className="hidden 2xl:inline-flex items-center gap-1 h-8 px-2 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-300 hover:bg-white/[0.08] tactile-btn cursor-pointer"
               title="Open Command Palette (Ctrl+K)"
             >
@@ -240,7 +241,7 @@ export function FloatingNavIsland({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-            className="fixed inset-0 z-50 md:hidden bg-[#090a0e]/92 backdrop-blur-2xl flex flex-col justify-between p-6 focus:outline-none"
+            className="fixed inset-0 z-50 md:hidden bg-[#090a0e]/92 backdrop-blur-2xl flex flex-col justify-between p-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
           >
             <div className="flex items-center justify-between">
               <span className="font-mono text-xs uppercase tracking-widest text-zinc-400">

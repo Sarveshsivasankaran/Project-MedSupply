@@ -14,10 +14,16 @@ import type {
 
 let localEngine = new LocalSupplyEngine("challenge");
 
-export interface EngineResult {
+interface EngineResult {
   snapshot: DashboardSnapshot;
   mode: "fastapi" | "local";
 }
+
+export const OFFLINE_FDA_SHORTAGES: FdaShortageItem[] = [
+  { generic_name: "Insulin Glargine", status: "Regional Tightness", availability: "Cold-chain allocation", therapeutic_category: "Endocrinology", updated: "WHO EML Reference" },
+  { generic_name: "Ceftriaxone Sodium Injection", status: "Active Monitoring", availability: "Lead time 3-5 days", therapeutic_category: "Anti-infective", updated: "WHO EML Reference" },
+  { generic_name: "Epinephrine 1mg/mL Ampoules", status: "Critical Buffer", availability: "Intermittent backorder", therapeutic_category: "Emergency Care", updated: "WHO EML Reference" },
+];
 
 async function tryFetch<T>(url: string, options?: RequestInit, timeoutMs = 2000): Promise<T | null> {
   try {
@@ -146,11 +152,7 @@ export async function fetchFdaShortages(): Promise<{ source: string; items: FdaS
   if (live) return live;
   return {
     source: "offline-reference",
-    items: [
-      { generic_name: "Insulin Glargine", status: "Regional Tightness", availability: "Cold-chain allocation", therapeutic_category: "Endocrinology", updated: "WHO EML Reference" },
-      { generic_name: "Ceftriaxone Sodium Injection", status: "Active Monitoring", availability: "Lead time 3-5 days", therapeutic_category: "Anti-infective", updated: "WHO EML Reference" },
-      { generic_name: "Epinephrine 1mg/mL Ampoules", status: "Critical Buffer", availability: "Intermittent backorder", therapeutic_category: "Emergency Care", updated: "WHO EML Reference" },
-    ],
+    items: OFFLINE_FDA_SHORTAGES,
   };
 }
 

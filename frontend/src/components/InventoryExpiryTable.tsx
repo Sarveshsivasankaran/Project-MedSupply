@@ -22,13 +22,13 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
         </div>
 
         <div className="overflow-x-auto flex-1">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse" aria-label="FEFO lot expiry watchlist">
             <thead>
               <tr className="border-b border-white/[0.08] text-[11px] font-medium text-zinc-400">
-                <th className="pb-2 pr-2">Medicine</th>
-                <th className="pb-2 pr-2 text-right">On Hand</th>
-                <th className="pb-2 pr-2">Expiry</th>
-                <th className="pb-2 text-right">State</th>
+                <th scope="col" className="pb-2 pr-2">Medicine</th>
+                <th scope="col" className="pb-2 pr-2 text-right">On Hand</th>
+                <th scope="col" className="pb-2 pr-2">Expiry</th>
+                <th scope="col" className="pb-2 text-right">State</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.06] text-xs">
@@ -51,16 +51,13 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
                 return (
                   <tr
                     key={`${p.facility_id}-${p.medicine_id}`}
-                    onClick={() => onInspectPrediction(p)}
-                    className="hover:bg-white/[0.03] cursor-pointer transition-colors"
+                    className="hover:bg-white/[0.03] transition-colors"
                   >
                     <td className="py-2.5 pr-2">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onInspectPrediction(p);
-                        }}
+                        onClick={() => onInspectPrediction(p)}
+                        aria-label={`Inspect lots for ${p.medicine_name} at ${p.facility_code}`}
                         className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70 rounded"
                       >
                         <p className="font-medium text-zinc-100 truncate max-w-[130px]">
