@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { WorkflowTwinMetrics } from "../../types/supply";
 import { ChangeSummary } from "../ui/affectui/ChangeSummary";
 import CountUp from "../ui/reactbits/CountUp";
@@ -7,7 +8,7 @@ interface DigitalTwinChartProps {
   metrics: WorkflowTwinMetrics;
 }
 
-export function DigitalTwinChart({ metrics }: DigitalTwinChartProps) {
+export const DigitalTwinChart = memo(function DigitalTwinChart({ metrics }: DigitalTwinChartProps) {
   const tl = metrics.timeline;
   const maxTlStock = Math.max(50, ...tl.map((p) => Math.max(p.ai_total_stock, p.baseline_total_stock)));
   const maxDay = Math.max(1, tl[tl.length - 1]?.day ?? 1);
@@ -61,8 +62,8 @@ export function DigitalTwinChart({ metrics }: DigitalTwinChartProps) {
           <svg
             viewBox="0 0 320 90"
             className="w-full h-24"
-            role="img"
-            aria-label="AI-managed versus unmitigated baseline stock trajectory chart"
+            aria-hidden="true"
+            role="presentation"
           >
             <line x1="8" y1="80" x2="312" y2="80" stroke="rgba(255,255,255,0.08)" />
             {tl.length > 1 ? (
@@ -99,6 +100,9 @@ export function DigitalTwinChart({ metrics }: DigitalTwinChartProps) {
               </text>
             )}
           </svg>
+          <p className="sr-only">
+            Day {metrics.current_day}: AI workflow {metrics.ai_stockout_events} stockouts and {metrics.ai_expired_units} expired units versus baseline {metrics.baseline_stockout_events} stockouts and {metrics.baseline_expired_units} expired units.
+          </p>
         </div>
 
         <ChangeSummary
@@ -122,4 +126,4 @@ export function DigitalTwinChart({ metrics }: DigitalTwinChartProps) {
       </SpotlightCard>
     </div>
   );
-}
+});

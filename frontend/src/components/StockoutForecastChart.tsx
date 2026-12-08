@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { TrendDown } from "@phosphor-icons/react";
 import type { Facility, StockoutPrediction } from "../types/supply";
 import SpotlightCard from "./ui/reactbits/SpotlightCard";
@@ -10,7 +10,10 @@ interface StockoutForecastChartProps {
 
 const SERIES_COLORS = ["#f87171", "#2dd4bf", "#a1a1aa"];
 
-export function StockoutForecastChart({ predictions, facilities }: StockoutForecastChartProps) {
+export const StockoutForecastChart = memo(function StockoutForecastChart({
+  predictions,
+  facilities,
+}: StockoutForecastChartProps) {
   const [selectedFacility, setSelectedFacility] = useState<string>("all");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -207,7 +210,14 @@ export function StockoutForecastChart({ predictions, facilities }: StockoutForec
             </div>
           )}
         </div>
+        <ul className="sr-only" aria-label="14-day stockout forecast summary">
+          {displayed.map((p) => (
+            <li key={`sr-${p.facility_id}-${p.medicine_id}`}>
+              {p.medicine_name} at {p.facility_code}: {p.current_stock} units on hand, {p.days_to_stockout} days until stockout, 7-day Monte Carlo risk {p.mc_prob_7d}%
+            </li>
+          ))}
+        </ul>
       </SpotlightCard>
     </div>
   );
-}
+});

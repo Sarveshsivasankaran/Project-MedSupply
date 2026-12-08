@@ -21,16 +21,7 @@ import type {
   SimulationConfig,
 } from "../types/supply";
 
-const VALID_TABS = new Set<NavTab>([
-  "dashboard",
-  "workflow",
-  "inventory",
-  "predictions",
-  "redistribution",
-  "procurement",
-  "reports",
-  "settings",
-]);
+import { VALID_NAV_TABS } from "../utils/safeStorage";
 
 interface UseSupplyWorkspaceOptions {
   soundEnabled: boolean;
@@ -51,6 +42,7 @@ export function useSupplyWorkspace({
   const [toast, setToast] = useState<string | null>(null);
   const simDebounceRef = useRef<number | null>(null);
   const timersRef = useRef<Set<number>>(new Set());
+  const requestSeqRef = useRef(0);
 
   const scheduleTimer = useCallback((fn: () => void, delayMs: number) => {
     const id = window.setTimeout(() => {
@@ -140,104 +132,119 @@ export function useSupplyWorkspace({
     };
   }, [autoPlaying, notify]);
 
-  const handleSwitchScenario = async (scenario: ScenarioId) => {
-    setAutoPlaying(false);
-    playBenchoTick(soundEnabled, 740);
-    setComputing(true);
-    try {
-      const res = await fetchSnapshot(scenario);
-      setSnapshot(res.snapshot);
-      setEngineMode(res.mode);
-      notify(
-        scenario === "challenge"
-          ? "Loaded 3-Facility Challenge Benchmark (Medicines X, Y, Z)."
-          : "Loaded Metro Regional Network (6 Facilities, 8 WHO EML Medicines)."
-      );
-    } finally {
-      settleComputing(450);
-    }
-  };
-
-  const handleSimulationChange = (next: SimulationConfig) => {
-    setSnapshot((prev) => (prev ? { ...prev, config: next } : prev));
-    if (simDebounceRef.current !== null) {
-      window.clearTimeout(simDebounceRef.current);
-    }
-    simDebounceRef.current = window.setTimeout(async () => {
+  const handleSwitchScenario = useCallback(
+    async (scenario: ScenarioId) => {
+      const reqId = ++requestSeqRef.current;
+      setAutoPlaying(false);
+      playBenchoTick(soundEnabled, 740);
       setComputing(true);
       try {
-        const res = await updateSimulation(next);
+        const res = await fetchSnapshot(scenario);
+        if (reqId !== requestSeqRef.current) return;
         setSnapshot(res.snapshot);
         setEngineMode(res.mode);
+        notify(
+          scenario === "challenge"
+            ? "Loaded 3-Facility Challenge Benchmark (Medicines X, Y, Z)."
+            : "Loaded Metro Regional Network (6 Facilities, 8 WHO EML Medicines)."
+        );
       } finally {
-        settleComputing(300);
+        if (reqId === requestSeqRef.current) settleComputing(450);
       }
-    }, 80);
-  };
+    },
+    [notify, settleComputing, soundEnabled]
+  );
 
-  const handleReset = async () => {
+  const handleSimulationChange = useCallback(
+    (next: SimulationConfig) => {
+      setSnapshot((prev) => (prev ? { ...prev, config: next } : prev));
+      if (simDebounceRef.current !== null) {
+        window.clearTimeout(simDebounceRef.current);
+      }
+      simDebounceRef.current = window.setTimeout(async () => {
+        const reqId = ++requestSeqRef.current;
+        setComputing(true);
+        try {
+          const res = await updateSimulation(next);
+          if (reqId !== requestSeqRef.current) return;
+          setSnapshot(res.snapshot);
+          setEngineMode(res.mode);
+        } finally {
+          if (reqId === requestSeqRef.current) settleComputing(300);
+        }
+      }, 80);
+    },
+    [settleComputing]
+  );
+
+  const handleReset = useCallback(async () => {
+    const reqId = ++requestSeqRef.current;
     setAutoPlaying(false);
     playBenchoTick(soundEnabled, 520);
     const scenario = snapshot?.scenario_id ?? "challenge";
     setComputing(true);
     try {
       const res = await resetScenario(scenario);
+      if (reqId !== requestSeqRef.current) return;
       setSnapshot(res.snapshot);
       setEngineMode(res.mode);
       notify("Simulation reset to Day 0 baseline.");
     } finally {
-      settleComputing(400);
+      if (reqId === requestSeqRef.current) settleComputing(400);
     }
-  };
+  }, [notify, settleComputing, snapshot?.scenario_id, soundEnabled]);
 
-  const handleAdvanceDays = async (days: number) => {
-    playBenchoTick(soundEnabled, 680);
-    const res = await advanceSimulationDays(days);
-    setSnapshot(res.snapshot);
-    setEngineMode(res.mode);
-    notify(`Advanced simulation +${days} day${days > 1 ? "s" : ""} (Day ${res.snapshot.workflow_metrics.current_day}).`);
-  };
-
-  const handleInduceData = async (datasetName: string, csvText: string) => {
-    setAutoPlaying(false);
-    setComputing(true);
-    try {
-      const res = await induceRealData({ dataset_name: datasetName, csv_text: csvText });
+  const handleAdvanceDays = useCallback(
+    async (days: number) => {
+      playBenchoTick(soundEnabled, 680);
+      const res = await advanceSimulationDays(days);
       setSnapshot(res.snapshot);
       setEngineMode(res.mode);
-      notify(`Induced "${datasetName}" — ${res.snapshot.transfers.length} LP transfers generated.`);
-    } finally {
-      settleComputing(450);
-    }
-  };
+      notify(`Advanced simulation +${days} day${days > 1 ? "s" : ""} (Day ${res.snapshot.workflow_metrics.current_day}).`);
+    },
+    [notify, soundEnabled]
+  );
 
-  const handleInduceAiText = async (datasetName: string, rawText: string) => {
-    setAutoPlaying(false);
-    setComputing(true);
-    try {
-      const res = await parseAndInduceText({
-        dataset_name: datasetName,
-        raw_text: rawText,
-        induce_immediately: true,
-      });
-      if (res.snapshot) {
+  const handleInduceData = useCallback(
+    async (datasetName: string, csvText: string) => {
+      setAutoPlaying(false);
+      setComputing(true);
+      try {
+        const res = await induceRealData({ dataset_name: datasetName, csv_text: csvText });
         setSnapshot(res.snapshot);
-        setEngineMode("fastapi");
-        notify(
-          `AI parsed ${res.parsed_rows.length} rows (${res.mode}) and solved ${res.snapshot.transfers.length} LP transfers.`
-        );
+        setEngineMode(res.mode);
+        notify(`Induced "${datasetName}" — ${res.snapshot.transfers.length} LP transfers generated.`);
+      } finally {
+        settleComputing(450);
       }
-      return {
-        count: res.parsed_rows.length,
-        mode: res.mode,
-        model: res.model,
-      };
-    } finally {
-      settleComputing(400);
-    }
-  };
+    },
+    [notify, settleComputing]
+  );
 
-  const handleRunGuidedAutopilot = async () => {
+  const handleInduceAiText = useCallback(
+    async (datasetName: string, rawText: string) => {
+      setAutoPlaying(false);
+      setComputing(true);
+      try {
+        const res = await parseAndInduceText({
+          dataset_name: datasetName,
+          raw_text: rawText,
+          induce_immediately: true,
+        });
+        if (res.snapshot) {
+          setSnapshot(res.snapshot);
+          setEngineMode("fastapi");
+          notify(`AI parsed ${res.parsed_rows.length} rows (${res.mode}) and solved ${res.snapshot.transfers.length} LP transfers.`);
+        }
+        return { count: res.parsed_rows.length, mode: res.mode, model: res.model };
+      } finally {
+        settleComputing(400);
+      }
+    },
+    [notify, settleComputing]
+  );
+
+  const handleRunGuidedAutopilot = useCallback(async () => {
     if (!snapshot) return;
     setAutoPlaying(false);
     setComputing(true);
@@ -263,50 +270,58 @@ export function useSupplyWorkspace({
     } finally {
       setComputing(false);
     }
-  };
+  }, [notify, snapshot]);
 
-  const handleTransferDecision = async (id: string, decision: "approve" | "dismiss") => {
-    playBenchoTick(soundEnabled, decision === "approve" ? 860 : 480);
-    const res = await decideTransfer(id, decision);
-    setSnapshot(res.snapshot);
-    setEngineMode(res.mode);
-    notify(decision === "approve" ? `Authorized transfer ${id} and updated facility ledgers.` : `Deferred proposal ${id}.`);
-  };
+  const handleTransferDecision = useCallback(
+    async (id: string, decision: "approve" | "dismiss") => {
+      playBenchoTick(soundEnabled, decision === "approve" ? 860 : 480);
+      const res = await decideTransfer(id, decision);
+      setSnapshot(res.snapshot);
+      setEngineMode(res.mode);
+      notify(decision === "approve" ? `Authorized transfer ${id} and updated facility ledgers.` : `Deferred proposal ${id}.`);
+    },
+    [notify, soundEnabled]
+  );
 
-  const handleProcurementDecision = async (id: string, decision: "approve" | "dismiss") => {
-    playBenchoTick(soundEnabled, decision === "approve" ? 840 : 480);
-    const res = await decideProcurement(id, decision);
-    setSnapshot(res.snapshot);
-    setEngineMode(res.mode);
-    notify(decision === "approve" ? `Purchase order ${id} dispatched to supplier.` : `Dismissed ${id}.`);
-  };
+  const handleProcurementDecision = useCallback(
+    async (id: string, decision: "approve" | "dismiss") => {
+      playBenchoTick(soundEnabled, decision === "approve" ? 840 : 480);
+      const res = await decideProcurement(id, decision);
+      setSnapshot(res.snapshot);
+      setEngineMode(res.mode);
+      notify(decision === "approve" ? `Purchase order ${id} dispatched to supplier.` : `Dismissed ${id}.`);
+    },
+    [notify, soundEnabled]
+  );
 
-  const handleAdjustStock = async (payload: {
-    facility_id: string;
-    medicine_id: string;
-    delta_units: number;
-    expiry_days: number;
-    reason: string;
-  }) => {
-    playBenchoTick(soundEnabled, 780);
-    const res = await adjustInventory(payload);
-    setSnapshot(res.snapshot);
-    setEngineMode(res.mode);
-    notify("Stock ledger updated and AI forecasts recalculated.");
-  };
+  const handleAdjustStock = useCallback(
+    async (payload: { facility_id: string; medicine_id: string; delta_units: number; expiry_days: number; reason: string }) => {
+      playBenchoTick(soundEnabled, 780);
+      const res = await adjustInventory(payload);
+      setSnapshot(res.snapshot);
+      setEngineMode(res.mode);
+      notify("Stock ledger updated and AI forecasts recalculated.");
+    },
+    [notify, soundEnabled]
+  );
 
-  const handleCopilotAction = async (action: AiSuggestedAction) => {
-    if (action.action_type === "approve_transfer") {
-      await handleTransferDecision(action.target_id, "approve");
-    } else if (action.action_type === "approve_po") {
-      await handleProcurementDecision(action.target_id, "approve");
-    } else if (action.action_type === "advance_day") {
-      await handleAdvanceDays(Math.max(1, Number(action.target_id) || 1));
-    } else if (action.action_type === "navigate" && VALID_TABS.has(action.target_id as NavTab)) {
-      onSelectTab(action.target_id as NavTab);
-      onCloseCopilot();
-    }
-  };
+  const handleCopilotAction = useCallback(
+    async (action: AiSuggestedAction) => {
+      if (action.action_type === "approve_transfer") {
+        await handleTransferDecision(action.target_id, "approve");
+      } else if (action.action_type === "approve_po") {
+        await handleProcurementDecision(action.target_id, "approve");
+      } else if (action.action_type === "advance_day") {
+        await handleAdvanceDays(Math.max(1, Number(action.target_id) || 1));
+      } else if (action.action_type === "navigate" && VALID_NAV_TABS.has(action.target_id as NavTab)) {
+        onSelectTab(action.target_id as NavTab);
+        onCloseCopilot();
+      }
+    },
+    [handleAdvanceDays, handleProcurementDecision, handleTransferDecision, onCloseCopilot, onSelectTab]
+  );
+
+  const dismissToast = useCallback(() => setToast(null), []);
 
   return {
     snapshot,
@@ -316,7 +331,7 @@ export function useSupplyWorkspace({
     autoPlaying,
     setAutoPlaying,
     toast,
-    dismissToast: () => setToast(null),
+    dismissToast,
     handleSwitchScenario,
     handleSimulationChange,
     handleReset,

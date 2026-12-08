@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { MapPin } from "@phosphor-icons/react";
 import type { Facility, StockoutPrediction, TransferProposal } from "../types/supply";
 import { StatusDot } from "./ui/boardui/StatusDot";
@@ -11,7 +11,11 @@ interface FacilityNetworkMapProps {
   transfers: TransferProposal[];
 }
 
-export function FacilityNetworkMap({ facilities, predictions, transfers }: FacilityNetworkMapProps) {
+export const FacilityNetworkMap = memo(function FacilityNetworkMap({
+  facilities,
+  predictions,
+  transfers,
+}: FacilityNetworkMapProps) {
   const [activeId, setActiveId] = useState<string>(facilities[0]?.id ?? "");
   const facMap = new Map(facilities.map((f) => [f.id, f]));
   const selectedId = facilities.some((f) => f.id === activeId) ? activeId : facilities[0]?.id ?? "";
@@ -132,6 +136,27 @@ export function FacilityNetworkMap({ facilities, predictions, transfers }: Facil
           </svg>
         </div>
 
+        {/* Screen-reader topology twin (WCAG 1.1.1) */}
+        <ul className="sr-only" aria-label="Facility supply network topology summary">
+          {facilities.map((fac) => {
+            const h = getFacilityHealth(fac.id);
+            const state = h.hasCritical ? "at stockout risk" : h.hasStranded ? "holding expiring surplus" : "balanced";
+            return (
+              <li key={fac.id}>
+                {fac.name} ({fac.code}): {state}
+              </li>
+            );
+          })}
+          {transfers
+            .filter((t) => t.status !== "dismissed")
+            .slice(0, 6)
+            .map((t) => (
+              <li key={t.id}>
+                Route {t.from_facility_code} to {t.to_facility_code}: {t.units} units of {t.medicine_name} ({t.status})
+              </li>
+            ))}
+        </ul>
+
         {/* Skiper UI Horizontal Expand Strip with BoardUI DashMeter */}
         <SkiperExpandStrip
           facilities={facilities}
@@ -142,4 +167,4 @@ export function FacilityNetworkMap({ facilities, predictions, transfers }: Facil
       </SpotlightCard>
     </div>
   );
-}
+});

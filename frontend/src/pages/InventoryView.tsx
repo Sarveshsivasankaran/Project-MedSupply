@@ -46,6 +46,7 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs" aria-label="Facility medicine stock matrix">
+              <caption className="sr-only">Cross-facility essential medicine stock and coverage runway matrix</caption>
               <thead>
                 <tr className="border-b border-white/[0.08] text-zinc-400">
                   <th scope="col" className="py-2 pr-3 font-medium">Medicine</th>
@@ -158,6 +159,7 @@ export function InventoryView({ snapshot, onInspectPrediction, onOpenAdjust }: I
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs" aria-label="Facility stock and FEFO runway ledger">
+                <caption className="sr-only">Detailed facility stock, daily burn rate, runway, and FEFO expiry ledger</caption>
                 <thead>
                   <tr className="border-b border-white/[0.08] text-zinc-400">
                     <th scope="col" className="py-2 pr-3 font-medium">Medicine</th>

@@ -80,6 +80,7 @@ export function ReportsView({ snapshot, onOpenCopilot }: ReportsViewProps) {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs" aria-label="Shortage fingerprints and domino risk table">
+              <caption className="sr-only">200-path Monte Carlo shortage archetypes and systemic domino risk diagnostics</caption>
               <thead>
                 <tr className="border-b border-white/[0.08] text-zinc-400">
                   <th scope="col" className="py-2 pr-3 font-medium">Facility • Medicine</th>

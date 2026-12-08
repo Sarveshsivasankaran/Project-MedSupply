@@ -1,10 +1,33 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BenchoTactileSlider } from "../ui/bencho/BenchoTactileSlider";
 import { DecisionInbox, type Decision } from "../ui/affectui/DecisionInbox";
+import { FacilityNetworkMap } from "../FacilityNetworkMap";
+import { InventoryExpiryTable } from "../InventoryExpiryTable";
+import { StockoutForecastChart } from "../StockoutForecastChart";
+import { DigitalTwinChart } from "../workflow/DigitalTwinChart";
+import { LocalSupplyEngine } from "../../engine/localEngine";
 import { useModalA11y } from "../../utils/useModalA11y";
+
+const origAnimate = HTMLElement.prototype.animate;
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+});
+
+afterAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    value: origAnimate,
+    configurable: true,
+    writable: true,
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -160,5 +183,31 @@ describe("BenchoTactileSlider Keyboard A11y", () => {
 
     fireEvent.keyDown(slider, { key: "PageUp" });
     expect(onChange).toHaveBeenCalledWith(9);
+  });
+});
+
+describe("WCAG 2.2 AA SVG Twins & Table Captions", () => {
+  it("renders sr-only twins for network map, stockout forecast, twin chart, and caption on FEFO table", () => {
+    const snap = new LocalSupplyEngine("challenge").analyze();
+    const { container } = render(
+      <>
+        <FacilityNetworkMap facilities={snap.facilities} predictions={snap.predictions} transfers={snap.transfers} />
+        <StockoutForecastChart predictions={snap.predictions} facilities={snap.facilities} />
+        <DigitalTwinChart metrics={snap.workflow_metrics} />
+        <InventoryExpiryTable predictions={snap.predictions} onInspectPrediction={() => {}} />
+      </>
+    );
+
+    const netTwin = screen.getByLabelText("Facility supply network topology summary");
+    expect(netTwin.className).toContain("sr-only");
+
+    const chartTwin = screen.getByLabelText("14-day stockout forecast summary");
+    expect(chartTwin.className).toContain("sr-only");
+
+    const twinSvg = container.querySelector('svg[role="presentation"]');
+    expect(twinSvg?.getAttribute("aria-hidden")).toBe("true");
+
+    const caption = container.querySelector("table caption.sr-only");
+    expect(caption?.textContent).toContain("FEFO");
   });
 });

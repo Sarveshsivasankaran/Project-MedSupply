@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Package } from "@phosphor-icons/react";
 import type { StockoutPrediction } from "../types/supply";
 import { StatusDot } from "./ui/boardui/StatusDot";
@@ -7,7 +8,10 @@ interface InventoryExpiryTableProps {
   onInspectPrediction: (pred: StockoutPrediction) => void;
 }
 
-export function InventoryExpiryTable({ predictions, onInspectPrediction }: InventoryExpiryTableProps) {
+export const InventoryExpiryTable = memo(function InventoryExpiryTable({
+  predictions,
+  onInspectPrediction,
+}: InventoryExpiryTableProps) {
   const rows = predictions.slice(0, 6);
 
   return (
@@ -23,6 +27,7 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
 
         <div className="overflow-x-auto flex-1">
           <table className="w-full text-left border-collapse" aria-label="FEFO lot expiry watchlist">
+            <caption className="sr-only">FEFO earliest-expiry lot watchlist across monitored clinical facilities</caption>
             <thead>
               <tr className="border-b border-white/[0.08] text-[11px] font-medium text-zinc-400">
                 <th scope="col" className="pb-2 pr-2">Medicine</th>
@@ -87,4 +92,4 @@ export function InventoryExpiryTable({ predictions, onInspectPrediction }: Inven
       </div>
     </div>
   );
-}
+});

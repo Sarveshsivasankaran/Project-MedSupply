@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { motion } from "motion/react";
 import { AiDecisionHub } from "../components/AiDecisionHub";
 import { ExpectedImpactCard } from "../components/ExpectedImpactCard";
@@ -16,7 +17,7 @@ interface DashboardViewProps {
   onInspectPrediction: (pred: StockoutPrediction) => void;
 }
 
-export function DashboardView({
+export const DashboardView = memo(function DashboardView({
   snapshot,
   onNavigate,
   onApproveTransfer,
@@ -78,4 +79,4 @@ export function DashboardView({
       </div>
     </motion.div>
   );
-}
+});

@@ -1,0 +1,20 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+  - repo: local
+    hooks:
+      - id: backend-ruff-mypy-bandit
+        name: Backend Ruff, Mypy & Bandit
+        entry: bash -c "cd backend && python -m ruff check app tests && python -m mypy app && python -m bandit -r app -ll"
+        language: system
+        pass_filenames: false
+      - id: frontend-lint-typecheck
+        name: Frontend ESLint & TypeScript
+        entry: bash -c "cd frontend && npm run lint && npm run typecheck"
+        language: system
+        pass_filenames: false

@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { IconContext } from "@phosphor-icons/react";
 import { MotionConfig } from "motion/react";
+import { AppModals } from "./components/AppModals";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FloatingNavIsland } from "./components/FloatingNavIsland";
 import { HeroTelemetryStrip } from "./components/HeroTelemetryStrip";
@@ -9,20 +10,10 @@ import { playBenchoTick } from "./components/ui/bencho/sound";
 import { useSupplyWorkspace } from "./hooks/useSupplyWorkspace";
 import { DashboardView } from "./pages/DashboardView";
 import type { NavTab, StockoutPrediction, TransferProposal } from "./types/supply";
+import { loadStoredSound, loadStoredTab, saveStoredSound, saveStoredTab } from "./utils/safeStorage";
 
-const AiCopilotModal = lazy(() => import("./components/AiCopilotModal").then((m) => ({ default: m.AiCopilotModal })));
-const BatchInspectorModal = lazy(() =>
-  import("./components/BatchInspectorModal").then((m) => ({ default: m.BatchInspectorModal }))
-);
-const StockAdjustModal = lazy(() =>
-  import("./components/StockAdjustModal").then((m) => ({ default: m.StockAdjustModal }))
-);
-const TransferDrawer = lazy(() => import("./components/TransferDrawer").then((m) => ({ default: m.TransferDrawer })));
 const WhatIfSimulatorBar = lazy(() =>
   import("./components/WhatIfSimulatorBar").then((m) => ({ default: m.WhatIfSimulatorBar }))
-);
-const CommandPalette = lazy(() =>
-  import("./components/ui/boardui/CommandPalette").then((m) => ({ default: m.CommandPalette }))
 );
 const InventoryView = lazy(() => import("./pages/InventoryView").then((m) => ({ default: m.InventoryView })));
 const PredictionsView = lazy(() => import("./pages/PredictionsView").then((m) => ({ default: m.PredictionsView })));
@@ -48,19 +39,34 @@ function ViewSuspenseFallback() {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [activeTab, setActiveTabState] = useState<NavTab>(() => loadStoredTab("dashboard"));
   const [showSimulator, setShowSimulator] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabledState] = useState(() => loadStoredSound(false));
   const [commandOpen, setCommandOpen] = useState(false);
   const [selectedTransfer, setSelectedTransfer] = useState<TransferProposal | null>(null);
   const [selectedPrediction, setSelectedPrediction] = useState<StockoutPrediction | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
 
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    saveStoredTab(tab);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabledState((prev) => {
+      const next = !prev;
+      saveStoredSound(next);
+      return next;
+    });
+  }, []);
+
+  const closeCopilot = useCallback(() => setCopilotOpen(false), []);
+
   const ws = useSupplyWorkspace({
     soundEnabled,
     onSelectTab: setActiveTab,
-    onCloseCopilot: () => setCopilotOpen(false),
+    onCloseCopilot: closeCopilot,
   });
 
   useEffect(() => {
@@ -117,7 +123,7 @@ export function App() {
             engineMode={ws.engineMode}
             showSimulator={showSimulator}
             soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((v) => !v)}
+            onToggleSound={toggleSound}
             onToggleSimulator={() => setShowSimulator((v) => !v)}
             onOpenCommandPalette={() => setCommandOpen(true)}
             onOpenAdjustModal={() => setAdjustOpen(true)}
@@ -187,21 +193,13 @@ export function App() {
                   />
                 )}
                 {activeTab === "inventory" && (
-                  <InventoryView
-                    snapshot={snapshot}
-                    onInspectPrediction={setSelectedPrediction}
-                    onOpenAdjust={() => setAdjustOpen(true)}
-                  />
+                  <InventoryView snapshot={snapshot} onInspectPrediction={setSelectedPrediction} onOpenAdjust={() => setAdjustOpen(true)} />
                 )}
                 {activeTab === "predictions" && (
                   <PredictionsView snapshot={snapshot} onInspectPrediction={setSelectedPrediction} />
                 )}
                 {activeTab === "redistribution" && (
-                  <RedistributionView
-                    snapshot={snapshot}
-                    onDecision={ws.handleTransferDecision}
-                    onInspect={setSelectedTransfer}
-                  />
+                  <RedistributionView snapshot={snapshot} onDecision={ws.handleTransferDecision} onInspect={setSelectedTransfer} />
                 )}
                 {activeTab === "procurement" && (
                   <ProcurementView snapshot={snapshot} onDecision={ws.handleProcurementDecision} />
@@ -210,62 +208,33 @@ export function App() {
                   <ReportsView snapshot={snapshot} onOpenCopilot={() => setCopilotOpen(true)} />
                 )}
                 {activeTab === "settings" && (
-                  <SettingsView
-                    config={snapshot.config}
-                    soundEnabled={soundEnabled}
-                    onChange={ws.handleSimulationChange}
-                    onReset={ws.handleReset}
-                  />
+                  <SettingsView config={snapshot.config} soundEnabled={soundEnabled} onChange={ws.handleSimulationChange} onReset={ws.handleReset} />
                 )}
               </Suspense>
             </ErrorBoundary>
           </main>
 
-          <Suspense fallback={null}>
-            {commandOpen && (
-              <CommandPalette
-                open={commandOpen}
-                snapshot={snapshot}
-                onClose={() => setCommandOpen(false)}
-                onNavigate={setActiveTab}
-                onSelectTransfer={setSelectedTransfer}
-                onSelectPrediction={setSelectedPrediction}
-              />
-            )}
-            {selectedTransfer && (
-              <TransferDrawer
-                transfer={selectedTransfer}
-                snapshot={snapshot}
-                onClose={() => setSelectedTransfer(null)}
-                onDecision={ws.handleTransferDecision}
-              />
-            )}
-            {copilotOpen && (
-              <AiCopilotModal
-                open={copilotOpen}
-                snapshot={snapshot}
-                aiHealth={ws.aiHealth}
-                activeTab={activeTab}
-                onExecuteAction={ws.handleCopilotAction}
-                onClose={() => setCopilotOpen(false)}
-              />
-            )}
-            {selectedPrediction && (
-              <BatchInspectorModal
-                prediction={selectedPrediction}
-                onClose={() => setSelectedPrediction(null)}
-              />
-            )}
-            {adjustOpen && (
-              <StockAdjustModal
-                open={adjustOpen}
-                facilities={snapshot.facilities}
-                medicines={snapshot.medicines}
-                onClose={() => setAdjustOpen(false)}
-                onSubmit={ws.handleAdjustStock}
-              />
-            )}
-          </Suspense>
+          <AppModals
+            snapshot={snapshot}
+            activeTab={activeTab}
+            aiHealth={ws.aiHealth}
+            commandOpen={commandOpen}
+            copilotOpen={copilotOpen}
+            adjustOpen={adjustOpen}
+            selectedTransfer={selectedTransfer}
+            selectedPrediction={selectedPrediction}
+            onCloseCommand={() => setCommandOpen(false)}
+            onCloseCopilot={closeCopilot}
+            onCloseAdjust={() => setAdjustOpen(false)}
+            onCloseTransfer={() => setSelectedTransfer(null)}
+            onClosePrediction={() => setSelectedPrediction(null)}
+            onNavigate={setActiveTab}
+            onSelectTransfer={setSelectedTransfer}
+            onSelectPrediction={setSelectedPrediction}
+            onTransferDecision={ws.handleTransferDecision}
+            onCopilotAction={ws.handleCopilotAction}
+            onAdjustStock={ws.handleAdjustStock}
+          />
 
           <footer className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-6">
             <div className="border-t border-white/[0.06] pt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
