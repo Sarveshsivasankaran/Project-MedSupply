@@ -17,5 +17,7 @@ __pycache__/
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+*.egg-info/
+**/*.egg-info/
 docs/
 backend/tests/

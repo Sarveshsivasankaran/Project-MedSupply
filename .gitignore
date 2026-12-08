@@ -15,6 +15,7 @@ __pycache__/
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+*.egg-info/
 .tastegate/
 *.log
 .DS_Store
