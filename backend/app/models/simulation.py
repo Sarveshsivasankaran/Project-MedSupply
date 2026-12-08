@@ -81,7 +81,11 @@ class ProcurementRecommendation(BaseModel):
     facility_id: str
     facility_name: str
     current_stock: int
+    open_order_eta_days: int | None = None
     inbound_transfer_units: int
+    proposed_transfer_units: int = 0
+    pre_delivery_shortfall_units: int = 0
+    first_uncovered_day: int | None = None
     daily_demand: float
     reorder_point: int
     safety_stock: int = 0
@@ -146,6 +150,7 @@ class InTransitShipment(BaseModel):
     units: int
     batch_id: str
     batch_expiry_days: int
+    lot_number: str | None = None
     eta_days: int
     days_remaining: int
     status: Literal["in_transit", "delivered"]

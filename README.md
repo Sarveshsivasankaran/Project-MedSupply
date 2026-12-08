@@ -8,7 +8,7 @@
 
 *Built for **Google for Developers × Hack2Skill — Build with AI (PromptWars)***
 
-**[Live Production App on Vercel](https://project-medsupply-pearl.vercel.app)**
+**[Live Production App on Vercel](https://med-supply-sepia.vercel.app)**
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)

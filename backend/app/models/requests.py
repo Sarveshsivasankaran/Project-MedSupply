@@ -58,7 +58,9 @@ class InduceDataRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    dataset_name: str = Field(default="Induced Real-World Hospital Telemetry", min_length=1, max_length=120)
+    dataset_name: str = Field(
+        default="Induced Real-World Hospital Telemetry", min_length=1, max_length=120
+    )
     csv_text: str | None = Field(default=None, max_length=250_000)
     rows: list[InduceRow] | None = Field(default=None, max_length=500)
 
@@ -116,7 +118,9 @@ class AiUnstructuredParseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     raw_text: str = Field(..., min_length=4, max_length=12000)
-    dataset_name: str = Field(default="AI-Extracted Clinical Supply Telemetry", min_length=1, max_length=120)
+    dataset_name: str = Field(
+        default="AI-Extracted Clinical Supply Telemetry", min_length=1, max_length=120
+    )
     induce_immediately: bool = True
 
 

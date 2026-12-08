@@ -63,7 +63,10 @@ def clear_unreachable(cache_key: tuple[str, str]) -> None:
 
 def _load_env_file() -> None:
     """Load key=value pairs from project root `.env` or `backend/.env` without extra deps."""
-    candidates = [Path(__file__).resolve().parents[2] / ".env", Path(__file__).resolve().parents[1] / ".env"]
+    candidates = [
+        Path(__file__).resolve().parents[2] / ".env",
+        Path(__file__).resolve().parents[1] / ".env",
+    ]
     for env_path in candidates:
         if not env_path.is_file():
             continue
@@ -80,7 +83,7 @@ def _load_env_file() -> None:
 def get_shadow_config() -> tuple[str, str, str]:
     """Return stripped `(base_url, model, api_key)` Shadow API configuration from env."""
     _load_env_file()
-    base_url = os.getenv("SHADOW_API_BASE_URL", "https://shadow-api.tail200b02.ts.net/v1").strip().rstrip("/")
+    base_url = os.getenv("SHADOW_API_BASE_URL", "").strip().rstrip("/")
     model = os.getenv("SHADOW_API_MODEL", "shadow-qwen").strip()
     api_key = os.getenv("SHADOW_API_KEY", "").strip()
     return base_url, model, api_key
@@ -98,7 +101,11 @@ def is_forbidden_ip_host(host: str, *, allow_tailscale_cgnat: bool = False) -> b
         ip_obj = ip_obj.ipv4_mapped
     if str(ip_obj).startswith("100.100."):
         return True
-    if allow_tailscale_cgnat and isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _TAILSCALE_CGNAT:
+    if (
+        allow_tailscale_cgnat
+        and isinstance(ip_obj, ipaddress.IPv4Address)
+        and ip_obj in _TAILSCALE_CGNAT
+    ):
         return False
     return bool(
         ip_obj.is_private
@@ -120,7 +127,11 @@ def parse_safe_https_host(url: str) -> str | None:
         return None
     if parsed.username or parsed.password or parsed.params or parsed.query or parsed.fragment:
         return None
-    if host in _BLOCKED_HOSTNAMES or host.endswith((".local", ".internal")) or is_forbidden_ip_host(host):
+    if (
+        host in _BLOCKED_HOSTNAMES
+        or host.endswith((".local", ".internal"))
+        or is_forbidden_ip_host(host)
+    ):
         return None
     return host
 
@@ -189,7 +200,9 @@ def build_snapshot_context(snap: DashboardSnapshot) -> dict[str, Any]:
     }
 
 
-def build_cache_fingerprint(snap: DashboardSnapshot, active_tab: str, question: str, model: str) -> dict[str, Any]:
+def build_cache_fingerprint(
+    snap: DashboardSnapshot, active_tab: str, question: str, model: str
+) -> dict[str, Any]:
     """Create canonical hash key components capturing live inventory state and user prompt."""
     wm = snap.workflow_metrics
     return {

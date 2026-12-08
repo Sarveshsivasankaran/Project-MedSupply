@@ -29,8 +29,13 @@ def short_med_name(medicine_name: str) -> str:
     return medicine_name.split("(")[0].strip()
 
 
-def holt_forecast(history: list[float], base_demand: float, surge_mult: float) -> tuple[float, float, float]:
-    """Double Exponential Smoothing (Holt's linear trend) returning `(daily_rate, std_dev, trend_pct)`."""
+def holt_forecast(
+    history: list[float], base_demand: float, surge_mult: float
+) -> tuple[float, float, float]:
+    """Double Exponential Smoothing (Holt's linear trend).
+
+    Returns `(daily_rate, std_dev, trend_pct)`.
+    """
     arr = np.array(history if history else [base_demand] * 14, dtype=float)
     alpha, beta = 0.35, 0.15
     level = float(arr[0])
@@ -48,21 +53,32 @@ def holt_forecast(history: list[float], base_demand: float, surge_mult: float) -
     half = max(1, len(arr) // 2)
     first_half = float(np.mean(arr[:half]))
     second_half = float(np.mean(arr[half:]))
-    trend_pct = round(((second_half - first_half) / max(0.1, first_half)) * 100 + (surge_mult - 1.0) * 100, 1)
+    trend_pct = round(
+        ((second_half - first_half) / max(0.1, first_half)) * 100 + (surge_mult - 1.0) * 100, 1
+    )
     return adjusted_rate, std_dev, trend_pct
 
 
-def compute_fefo_stranded(batches: list[InventoryBatch], daily_burn: float, warning_days: int) -> tuple[int, int, int, str]:
+def stranded_by_lot(ordered: list[InventoryBatch], daily_burn: float) -> dict[str, int]:
+    """Forecast unused units by lot with earlier expiries consuming demand first."""
+    consumed = 0.0
+    stranded = {}
+    for batch in ordered:
+        used = min(batch.quantity, max(0.0, batch.expiry_days * daily_burn - consumed))
+        stranded[batch.batch_id] = round(batch.quantity - used)
+        consumed += used
+    return stranded
+
+
+def compute_fefo_stranded(
+    batches: list[InventoryBatch], daily_burn: float, warning_days: int
+) -> tuple[int, int, int, str]:
     """Simulate FEFO depletion to compute soon-expiring and stranded expiry units."""
     ordered = sorted((b for b in batches if b.quantity > 0), key=lambda b: b.expiry_days)
     if not ordered:
         return 0, 0, 999, "N/A"
     expiring_soon = sum(b.quantity for b in ordered if b.expiry_days <= warning_days)
-    consumed_so_far, stranded = 0.0, 0
-    for batch in ordered:
-        used = min(float(batch.quantity), max(0.0, batch.expiry_days * daily_burn - consumed_so_far))
-        stranded += max(0, int(round(batch.quantity - used)))
-        consumed_so_far += used
+    stranded = sum(stranded_by_lot(ordered, daily_burn).values())
     return expiring_soon, stranded, ordered[0].expiry_days, ordered[0].expiry_date
 
 
@@ -82,7 +98,7 @@ def build_forecast_series(
         series.append(
             ForecastPoint(
                 day=day_step,
-                label=f"Day {current_day}" if day_step == 0 else f"+{day_step}d",
+                label=f"Day {current_day}" if not day_step else f"+{day_step}d",
                 projected_stock=proj,
                 lower_bound=max(0.0, round(proj - spread, 1)),
                 upper_bound=max(0.0, round(proj + spread, 1)),
@@ -101,10 +117,14 @@ def compute_risk_and_status(
     if days_to_stockout <= effective_lead:
         risk_pct = min(99.0, round(82.0 + (effective_lead - days_to_stockout) * 4.5, 1))
     elif days_to_stockout <= safety_buffer_days:
-        ratio = (safety_buffer_days - days_to_stockout) / max(1.0, safety_buffer_days - effective_lead)
+        ratio = (safety_buffer_days - days_to_stockout) / max(
+            1.0, safety_buffer_days - effective_lead
+        )
         risk_pct = round(48.0 + ratio * 34.0, 1)
     else:
-        risk_pct = max(3.5, round(42.0 * math.exp(-0.12 * (days_to_stockout - safety_buffer_days)), 1))
+        risk_pct = max(
+            3.5, round(42.0 * math.exp(-0.12 * (days_to_stockout - safety_buffer_days)), 1)
+        )
 
     if days_to_stockout <= max(5.0, float(effective_lead)):
         status: Literal["critical", "warning", "healthy"] = "critical"
@@ -123,17 +143,28 @@ def build_pair_prediction(
     config: SimulationConfig,
     current_day: int,
 ) -> StockoutPrediction:
-    """Compute probabilistic stockout, FEFO expiry, and CUSUM prediction for one facility-SKU pair."""
+    """Compute probabilistic stockout, FEFO expiry, and CUSUM
+    prediction for one facility-SKU pair."""
     base_demand = profile.base_daily_demand if profile else 1.0
     history = profile.daily_history if profile else [base_demand] * 14
-    surge_mult = 1.0 + (config.surge_pct / 100.0 if config.surge_facility_id in (None, "", fac.id) else 0.0)
+    surge_mult = 1.0 + (
+        config.surge_pct / 100.0 if config.surge_facility_id in (None, "", fac.id) else 0.0
+    )
     daily_burn, std_dev, trend_pct = holt_forecast(history, base_demand, surge_mult)
 
     current_stock = sum(b.quantity for b in fac_batches)
     days_to_stockout = round(current_stock / max(0.1, daily_burn), 1)
-    risk_pct, status = compute_risk_and_status(days_to_stockout, med.lead_time_days + config.lead_time_delay_days, config.safety_buffer_days)
-    exp_soon, stranded, earliest_days, earliest_date = compute_fefo_stranded(fac_batches, daily_burn, config.expiry_warning_days)
-    mc = run_monte_carlo_fefo(f"{fac.id}|{med.id}|d{current_day}", history, fac_batches, daily_burn, surge_mult)
+    risk_pct, status = compute_risk_and_status(
+        days_to_stockout,
+        med.lead_time_days + config.lead_time_delay_days,
+        config.safety_buffer_days,
+    )
+    exp_soon, stranded, earliest_days, earliest_date = compute_fefo_stranded(
+        fac_batches, daily_burn, config.expiry_warning_days
+    )
+    mc = run_monte_carlo_fefo(
+        f"{fac.id}|{med.id}|d{current_day}", history, fac_batches, daily_burn, surge_mult
+    )
     cusum_flag, cusum_score = detect_cusum_anomaly(history, surge_mult)
 
     return StockoutPrediction(
@@ -157,7 +188,9 @@ def build_pair_prediction(
         expiring_soon_units=exp_soon,
         stranded_expiry_units=stranded,
         batches=fac_batches,
-        forecast_series=build_forecast_series(current_stock, daily_burn, std_dev, config.safety_buffer_days, current_day),
+        forecast_series=build_forecast_series(
+            current_stock, daily_burn, std_dev, config.safety_buffer_days, current_day
+        ),
         mc_prob_7d=float(mc["mc_prob_7d"] or 0.0),
         mc_prob_14d=float(mc["mc_prob_14d"] or 0.0),
         p10_days=mc["p10_days"],
@@ -177,13 +210,24 @@ def enrich_predictions_with_diagnostics(
     """Attach SIS Domino contagion scores and shortage fingerprint rationales in place."""
     min_days_by_fac: dict[str, float] = {}
     for pred in predictions:
-        min_days_by_fac[pred.facility_id] = min(min_days_by_fac.get(pred.facility_id, 99.0), pred.days_to_stockout)
+        min_days_by_fac[pred.facility_id] = min(
+            min_days_by_fac.get(pred.facility_id, 99.0), pred.days_to_stockout
+        )
     domino_map = compute_domino_risk(facilities, min_days_by_fac, config.blocked_facility_id)
 
     for pred in predictions:
-        peer_trends = [x.burn_trend_pct for x in predictions if x.medicine_id == pred.medicine_id and x.facility_id != pred.facility_id]
+        peer_trends = [
+            x.burn_trend_pct
+            for x in predictions
+            if x.medicine_id == pred.medicine_id and x.facility_id != pred.facility_id
+        ]
         arch, rationale = classify_shortage_fingerprint(
-            pred.status, pred.burn_trend_pct, pred.cusum_anomaly, peer_trends, config.lead_time_delay_days, pred.stranded_expiry_units
+            pred.status,
+            pred.burn_trend_pct,
+            pred.cusum_anomaly,
+            peer_trends,
+            config.lead_time_delay_days,
+            pred.stranded_expiry_units,
         )
         pred.shortage_archetype = arch
         pred.archetype_rationale = rationale

@@ -59,5 +59,13 @@ ignore_missing_imports = true
 [tool.bandit]
 targets = ["app"]
 
+[tool.pylint]
+max-args = 10
+max-positional-arguments = 10
+max-locals = 30
+max-attributes = 30
+min-public-methods = 1
+disable = ["wrong-import-position", "global-statement", "unused-argument"]
+
 [tool.setuptools.packages.find]
 include = ["app*"]

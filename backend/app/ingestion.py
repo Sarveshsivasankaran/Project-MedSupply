@@ -57,21 +57,42 @@ def _parse_finite_float(raw_value: str | float, row_num: int) -> float:
 
 def _parse_single_csv_row(raw: dict[str | None, str | None], row_num: int) -> InduceRow | None:
     """Normalize column aliases and convert one CSV dictionary row into an InduceRow."""
-    norm = {str(k).strip().lower().lstrip("\ufeff").replace(" ", "_"): (v.strip() if v else "") for k, v in raw.items() if k}
-    fac_code = sanitize_csv_text(norm.get("facility_code") or norm.get("facility") or norm.get("hospital") or "")
-    med_name = sanitize_csv_text(norm.get("medicine_name") or norm.get("medicine") or norm.get("drug") or "")
+    norm = {
+        str(k).strip().lower().lstrip("\ufeff").replace(" ", "_"): (v.strip() if v else "")
+        for k, v in raw.items()
+        if k
+    }
+    fac_code = sanitize_csv_text(
+        norm.get("facility_code") or norm.get("facility") or norm.get("hospital") or ""
+    )
+    med_name = sanitize_csv_text(
+        norm.get("medicine_name") or norm.get("medicine") or norm.get("drug") or ""
+    )
     if not fac_code or not med_name:
         return None
 
-    stock = int(_parse_finite_float(norm.get("current_stock") or norm.get("stock") or norm.get("quantity") or 0, row_num))
-    burn = _parse_finite_float(norm.get("daily_consumption") or norm.get("daily_burn") or norm.get("demand") or 1.5, row_num)
-    exp_days = int(_parse_finite_float(norm.get("expiry_days") or norm.get("days_to_expiry") or 60, row_num))
-    lead = int(_parse_finite_float(norm.get("lead_time_days") or norm.get("lead_time") or 4, row_num))
+    stock = int(
+        _parse_finite_float(
+            norm.get("current_stock") or norm.get("stock") or norm.get("quantity") or 0, row_num
+        )
+    )
+    burn = _parse_finite_float(
+        norm.get("daily_consumption") or norm.get("daily_burn") or norm.get("demand") or 1.5,
+        row_num,
+    )
+    exp_days = int(
+        _parse_finite_float(norm.get("expiry_days") or norm.get("days_to_expiry") or 60, row_num)
+    )
+    lead = int(
+        _parse_finite_float(norm.get("lead_time_days") or norm.get("lead_time") or 4, row_num)
+    )
     cost = _parse_finite_float(norm.get("unit_cost") or norm.get("cost") or 22.0, row_num)
 
     cold_str = (norm.get("cold_chain_required") or norm.get("cold_chain") or "false").lower()
     cold = cold_str in ("true", "1", "yes", "cold", "2-8c")
-    fac_name = sanitize_csv_text(norm.get("facility_name") or "") or f"{fac_code.upper()} Clinical Center"
+    fac_name = (
+        sanitize_csv_text(norm.get("facility_name") or "") or f"{fac_code.upper()} Clinical Center"
+    )
 
     return InduceRow(
         facility_code=fac_code.upper()[:32],
@@ -89,7 +110,14 @@ def _parse_single_csv_row(raw: dict[str | None, str | None], row_num: int) -> In
 def parse_csv_rows(csv_text: str) -> list[InduceRow]:
     """Parse bounded CSV telemetry rows safely with DoS line caps and BOM stripping."""
     cleaned_csv = csv_text.lstrip("\ufeff").strip()
-    reader = csv.DictReader(io.StringIO(cleaned_csv))
+    reader = csv.DictReader(io.StringIO(cleaned_csv), strict=True)
+    try:
+        return _read_records(reader)
+    except csv.Error as exc:
+        raise ValueError("Invalid CSV. Check quoted values and delimiters.") from exc
+
+
+def _read_records(reader: csv.DictReader[str]) -> list[InduceRow]:
     parsed: list[InduceRow] = []
     for row_num, raw in enumerate(reader, start=1):
         if row_num > _MAX_RAW_CSV_LINES:
@@ -98,7 +126,9 @@ def parse_csv_rows(csv_text: str) -> list[InduceRow]:
         if row is None:
             continue
         if len(parsed) >= MAX_INDUCED_ROWS:
-            raise ValueError(f"CSV exceeds maximum supported limit of {MAX_INDUCED_ROWS} telemetry rows.")
+            raise ValueError(
+                f"CSV exceeds maximum supported limit of {MAX_INDUCED_ROWS} telemetry rows."
+            )
         parsed.append(row)
     return parsed
 
@@ -121,19 +151,21 @@ def _normalize_induced_rows(req: InduceDataRequest) -> list[InduceRow]:
         raise ValueError(f"Telemetry induction limited to {MAX_INDUCED_ROWS} rows per batch.")
     if not rows:
         raise ValueError(
-            "No valid rows found. Include columns: facility_code, medicine_name, current_stock, daily_consumption, expiry_days"
+            "No valid rows found. Include columns: facility_code, medicine_name, "
+            "current_stock, daily_consumption, expiry_days"
         )
     return rows
 
 
 def _build_induced_facilities(rows: list[InduceRow]) -> tuple[list[Facility], dict[str, str]]:
     """Construct evenly spaced facility graph nodes from distinct telemetry facility codes."""
-    fac_codes = list(dict.fromkeys(r.facility_code.upper() for r in rows))
-    n_f = max(1, len(fac_codes))
+    first_by_code: dict[str, InduceRow] = {}
+    for row in rows:
+        first_by_code.setdefault(row.facility_code.upper(), row)
+    n_f = max(1, len(first_by_code))
     facilities: list[Facility] = []
-    for idx, code in enumerate(fac_codes):
+    for idx, (code, row_match) in enumerate(first_by_code.items()):
         angle = (2 * math.pi * idx) / n_f - math.pi / 2
-        row_match = next(r for r in rows if r.facility_code.upper() == code)
         facilities.append(
             Facility(
                 id=f"ind-{code.lower().replace(' ', '-')}",
@@ -154,13 +186,14 @@ def _build_induced_facilities(rows: list[InduceRow]) -> tuple[list[Facility], di
 
 def _build_induced_medicines(rows: list[InduceRow]) -> tuple[list[Medicine], dict[str, str]]:
     """Construct medicine catalog entities and cold-chain metadata from induced rows."""
-    med_names = list(dict.fromkeys(r.medicine_name for r in rows))
+    first_by_name: dict[str, InduceRow] = {}
+    for row in rows:
+        first_by_name.setdefault(row.medicine_name, row)
     medicines: list[Medicine] = []
     med_id_by_name: dict[str, str] = {}
-    for idx, mname in enumerate(med_names):
+    for idx, (mname, sample) in enumerate(first_by_name.items()):
         mid = f"ind-med-{idx + 1}"
         med_id_by_name[mname] = mid
-        sample = next(r for r in rows if r.medicine_name == mname)
         medicines.append(
             Medicine(
                 id=mid,
@@ -218,7 +251,9 @@ def _build_induced_inventory(
 
 def prepare_induced_dataset(
     req: InduceDataRequest,
-) -> tuple[str, list[Facility], list[Medicine], list[InventoryBatch], list[ConsumptionProfile], str]:
+) -> tuple[
+    str, list[Facility], list[Medicine], list[InventoryBatch], list[ConsumptionProfile], str
+]:
     """Validate and convert an InduceDataRequest into domain entities ready for simulation."""
     rows = _normalize_induced_rows(req)
     facilities, fac_id_by_code = _build_induced_facilities(rows)
@@ -226,5 +261,8 @@ def prepare_induced_dataset(
     batches, consumption = _build_induced_inventory(rows, fac_id_by_code, med_id_by_name)
     safe_name = sanitize_csv_text(req.dataset_name) or "Induced Real-World Hospital Telemetry"
     scenario_title = f"{safe_name} ({len(facilities)} Facilities • {len(medicines)} Medicines)"
-    summary = f"Ingested {len(rows)} telemetry records across {len(facilities)} facilities and {len(medicines)} medicines."
+    summary = (
+        f"Ingested {len(rows)} telemetry records across {len(facilities)} "
+        f"facilities and {len(medicines)} medicines."
+    )
     return scenario_title, facilities, medicines, batches, consumption, summary

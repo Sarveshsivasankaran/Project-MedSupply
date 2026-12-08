@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime
 from typing import Literal
 
@@ -37,7 +38,6 @@ from app.optimizer import (
 from app.twin_simulator import (
     apply_stock_adjustment_pools,
     consume_one_day,
-    deduct_fefo_batches,
     deliver_arriving_shipments,
     receive_arriving_orders,
 )
@@ -164,23 +164,50 @@ class SupplyIntelligenceEngine:
 
         predictions: list[StockoutPrediction] = []
         pred_map: dict[tuple[str, str], StockoutPrediction] = {}
+        stock_by_pair: dict[tuple[str, str], list[InventoryBatch]] = defaultdict(list)
+        for batch in self.batches:
+            if batch.quantity > 0:
+                stock_by_pair[(batch.facility_id, batch.medicine_id)].append(batch)
         for fid, fac in self.facilities.items():
             for mid, med in self.medicines.items():
                 fac_batches = sorted(
-                    (b for b in self.batches if b.facility_id == fid and b.medicine_id == mid and b.quantity > 0),
+                    stock_by_pair.get((fid, mid), []),
                     key=lambda b: b.expiry_days,
                 )
                 profile = self.consumption.get((fid, mid))
                 if not fac_batches and not profile:
                     continue
-                pred = build_pair_prediction(fac, med, fac_batches, profile, self.config, self.current_day)
+                pred = build_pair_prediction(
+                    fac, med, fac_batches, profile, self.config, self.current_day
+                )
                 predictions.append(pred)
                 pred_map[(fid, mid)] = pred
 
-        enrich_predictions_with_diagnostics(predictions, list(self.facilities.values()), self.config)
-        transfers = optimize_redistribution(self.medicines, self.facilities, pred_map, self.in_transit, self.transfer_decisions, self.config)
-        routes = chain_consolidated_routes(transfers, self.facilities, {m.id: m.cold_chain_required for m in self.medicines.values()})
-        procurements = plan_procurement(self.medicines, pred_map, transfers, self.pending_orders, self.po_decisions, self.config.lead_time_delay_days)
+        enrich_predictions_with_diagnostics(
+            predictions, list(self.facilities.values()), self.config
+        )
+        transfers = optimize_redistribution(
+            self.medicines,
+            self.facilities,
+            pred_map,
+            self.in_transit,
+            self.transfer_decisions,
+            self.config,
+        )
+        routes = chain_consolidated_routes(
+            transfers,
+            self.facilities,
+            {m.id: m.cold_chain_required for m in self.medicines.values()},
+        )
+        procurements = plan_procurement(
+            self.medicines,
+            pred_map,
+            transfers,
+            self.pending_orders,
+            self.po_decisions,
+            self.config.lead_time_delay_days,
+            self.in_transit,
+        )
         predictions.sort(key=lambda p: (p.days_to_stockout, -p.stranded_expiry_units))
 
         snapshot = DashboardSnapshot(
@@ -195,7 +222,9 @@ class SupplyIntelligenceEngine:
             consolidated_routes=routes,
             procurements=procurements,
             ai_briefs=generate_ai_briefs(predictions, transfers, procurements),
-            impact=compute_impact(self.medicines, self.facilities, self.batches, predictions, transfers, procurements),
+            impact=compute_impact(
+                self.medicines, self.facilities, self.batches, predictions, transfers, procurements
+            ),
             audit_log=list(reversed(self.audit_log[-30:])),
             in_transit=list(reversed(self.in_transit)),
             pending_orders=list(reversed(self.pending_orders)),
@@ -207,8 +236,21 @@ class SupplyIntelligenceEngine:
 
     def _execute_transfer_approval(self, target: TransferProposal) -> None:
         """Deduct donor FEFO batches and dispatch same-day or in-transit transfer shipment."""
-        unmet, moved_date = deduct_fefo_batches(self.batches, target.from_facility_id, target.medicine_id, target.units, self.current_day)
-        moved = target.units - unmet
+        batch = next(
+            (
+                b
+                for b in self.batches
+                if b.batch_id == target.batch_id
+                and b.facility_id == target.from_facility_id
+                and b.medicine_id == target.medicine_id
+            ),
+            None,
+        )
+        if batch is None or batch.quantity < target.units:
+            raise ValueError("Assigned lot has insufficient stock")
+        moved = target.units
+        batch.quantity -= moved
+        moved_date = batch.expiry_date
         eta_days = 0 if target.transit_hours <= 2.5 else 1
         self.in_transit.append(
             InTransitShipment(
@@ -223,29 +265,39 @@ class SupplyIntelligenceEngine:
                 batch_id=target.batch_id,
                 batch_expiry_days=target.batch_expiry_days,
                 eta_days=eta_days,
+                lot_number=batch.lot_number,
                 days_remaining=eta_days,
-                status="delivered" if eta_days == 0 else "in_transit",
+                status="delivered" if not eta_days else "in_transit",
             )
         )
-        if eta_days == 0 and moved > 0:
+        if not eta_days and moved > 0:
             self.batches.append(
                 InventoryBatch(
-                    batch_id=f"{target.batch_id}-TRF",
+                    batch_id=f"{target.batch_id}-{self.in_transit[-1].id}",
                     facility_id=target.to_facility_id,
                     medicine_id=target.medicine_id,
                     quantity=moved,
                     expiry_days=target.batch_expiry_days,
                     expiry_date=moved_date,
-                    lot_number=f"TRF-{target.from_facility_code}",
+                    lot_number=batch.lot_number,
                 )
             )
         self.transfer_decisions[target.id] = "approved"
-        note = "Same-day delivered" if eta_days == 0 else f"In transit, ETA {eta_days}d"
-        self._record_audit("transfer_approved", f"Authorized Transfer: {moved} {short_med_name(target.medicine_name)}", f"{target.from_facility_code} → {target.to_facility_code} ({note})", value_impact=target.value_saved)
+        note = "Same-day delivered" if not eta_days else f"In transit, ETA {eta_days}d"
+        self._record_audit(
+            "transfer_approved",
+            f"Authorized Transfer: {moved} {short_med_name(target.medicine_name)}",
+            f"{target.from_facility_code} → {target.to_facility_code} ({note})",
+            value_impact=target.value_saved,
+        )
 
-    def apply_transfer_decision(self, transfer_id: str, decision: Literal["approve", "dismiss"]) -> DashboardSnapshot:
+    def apply_transfer_decision(
+        self, transfer_id: str, decision: Literal["approve", "dismiss"]
+    ) -> DashboardSnapshot:
         """Approve or dismiss a proposed inter-facility LP redistribution order."""
         snap = self.analyze()
+        if self.transfer_decisions.get(transfer_id) == "approved":
+            return snap
         target = next((t for t in snap.transfers if t.id == transfer_id), None)
         if not target:
             raise ValueError(f"Transfer proposal '{transfer_id}' not found")
@@ -253,13 +305,21 @@ class SupplyIntelligenceEngine:
             self._execute_transfer_approval(target)
         elif decision == "dismiss" and target.status != "dismissed":
             self.transfer_decisions[transfer_id] = "dismissed"
-            self._record_audit("transfer_dismissed", f"Deferred Transfer {transfer_id}", f"{target.from_facility_code} → {target.to_facility_code}")
+            self._record_audit(
+                "transfer_dismissed",
+                f"Deferred Transfer {transfer_id}",
+                f"{target.from_facility_code} → {target.to_facility_code}",
+            )
         self._state_version += 1
         return self.analyze()
 
-    def apply_procurement_decision(self, po_id: str, decision: Literal["approve", "dismiss"]) -> DashboardSnapshot:
+    def apply_procurement_decision(
+        self, po_id: str, decision: Literal["approve", "dismiss"]
+    ) -> DashboardSnapshot:
         """Issue or dismiss a recommended supplier purchase order idempotently."""
         snap = self.analyze()
+        if any(order.po_id == po_id for order in self.pending_orders):
+            return snap
         target = next((p for p in snap.procurements if p.id == po_id), None)
         if not target:
             raise ValueError(f"Procurement order '{po_id}' not found")
@@ -280,19 +340,39 @@ class SupplyIntelligenceEngine:
                     status="ordered",
                 )
             )
-            self._record_audit("po_placed", f"Placed PO: {target.recommended_order_units} units {short_med_name(target.medicine_name)}", f"Supplier dispatch to {target.facility_name} (ETA {target.lead_time_days}d)", value_impact=target.estimated_cost)
+            self._record_audit(
+                "po_placed",
+                f"Placed PO: {target.recommended_order_units} units "
+                f"{short_med_name(target.medicine_name)}",
+                f"Supplier dispatch to {target.facility_name} (ETA {target.lead_time_days}d)",
+                value_impact=target.estimated_cost,
+            )
         elif decision == "dismiss":
             self.po_decisions[po_id] = "dismissed"
         self._state_version += 1
         return self.analyze()
 
-    def adjust_stock(self, facility_id: str, medicine_id: str, delta_units: int, expiry_days: int, reason: str) -> DashboardSnapshot:
+    def adjust_stock(
+        self, facility_id: str, medicine_id: str, delta_units: int, expiry_days: int, reason: str
+    ) -> DashboardSnapshot:
         """Apply a manual stock receipt or FEFO drawdown symmetrically across both twins."""
         if facility_id not in self.facilities or medicine_id not in self.medicines:
             raise ValueError("Invalid facility_id or medicine_id")
-        apply_stock_adjustment_pools((self.batches, self.baseline_batches), facility_id, medicine_id, delta_units, expiry_days, self.current_day)
+        apply_stock_adjustment_pools(
+            (self.batches, self.baseline_batches),
+            facility_id,
+            medicine_id,
+            delta_units,
+            expiry_days,
+            self.current_day,
+        )
         sign = "+" if delta_units >= 0 else ""
-        self._record_audit("stock_adjusted", f"Inventory {sign}{delta_units} {short_med_name(self.medicines[medicine_id].name)} @ {self.facilities[facility_id].code}", reason)
+        self._record_audit(
+            "stock_adjusted",
+            f"Inventory {sign}{delta_units} {short_med_name(self.medicines[medicine_id].name)} "
+            f"@ {self.facilities[facility_id].code}",
+            reason,
+        )
         self._state_version += 1
         return self.analyze()
 
@@ -300,11 +380,33 @@ class SupplyIntelligenceEngine:
         """Step the simulation forward by `days` across AI-managed and baseline twin pools."""
         for _ in range(days):
             self.current_day += 1
-            deliver_arriving_shipments(self.in_transit, self.batches, self.current_day, self._record_audit)
-            receive_arriving_orders(self.pending_orders, self.batches, self.current_day, self._record_audit)
+            deliver_arriving_shipments(
+                self.in_transit, self.batches, self.current_day, self._record_audit
+            )
+            receive_arriving_orders(
+                self.pending_orders, self.batches, self.current_day, self._record_audit
+            )
 
-            ai_stk, ai_miss, ai_exp, ai_wval = consume_one_day(self.batches, self.consumption, self.medicines, self.facilities, self.config, self.current_day, False, self._record_audit)
-            base_stk, base_miss, base_exp, base_wval = consume_one_day(self.baseline_batches, self.consumption, self.medicines, self.facilities, self.config, self.current_day, True, self._record_audit)
+            ai_stk, ai_miss, ai_exp, ai_wval = consume_one_day(
+                self.batches,
+                self.consumption,
+                self.medicines,
+                self.facilities,
+                self.config,
+                self.current_day,
+                False,
+                self._record_audit,
+            )
+            base_stk, base_miss, base_exp, base_wval = consume_one_day(
+                self.baseline_batches,
+                self.consumption,
+                self.medicines,
+                self.facilities,
+                self.config,
+                self.current_day,
+                True,
+                self._record_audit,
+            )
 
             self.ai_stockout_events += ai_stk
             self.ai_missed_doses += ai_miss

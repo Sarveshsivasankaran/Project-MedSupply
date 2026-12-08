@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from app.data_seed import sim_date_str
 from app.models import (
@@ -25,9 +24,16 @@ def deduct_fefo_batches(
     units_needed: int,
     current_day: int,
 ) -> tuple[int, str]:
-    """Deduct units greedily in ascending expiry order; return `(remaining_unmet, earliest_date)`."""
+    """Deduct units greedily in ascending expiry order.
+
+    Return `(remaining_unmet, earliest_date)`.
+    """
     ordered = sorted(
-        (b for b in batch_pool if b.facility_id == facility_id and b.medicine_id == medicine_id and b.quantity > 0),
+        (
+            b
+            for b in batch_pool
+            if b.facility_id == facility_id and b.medicine_id == medicine_id and b.quantity > 0
+        ),
         key=lambda b: b.expiry_days,
     )
     earliest_date = ordered[0].expiry_date if ordered else sim_date_str(current_day + 30)
@@ -82,10 +88,14 @@ def consume_one_day(
     record_audit: Callable[..., None],
 ) -> tuple[int, float, int, float]:
     """Simulate one day of expiration and FEFO consumption across one twin pool."""
-    expired_units, waste_value = age_and_expire_batches(batch_pool, medicines, facilities, is_baseline, record_audit)
+    expired_units, waste_value = age_and_expire_batches(
+        batch_pool, medicines, facilities, is_baseline, record_audit
+    )
     stockout_events, missed_doses = 0, 0.0
     for (fid, mid), profile in consumption.items():
-        surge_mult = 1.0 + (config.surge_pct / 100.0 if config.surge_facility_id in (None, "", fid) else 0.0)
+        surge_mult = 1.0 + (
+            config.surge_pct / 100.0 if config.surge_facility_id in (None, "", fid) else 0.0
+        )
         daily_need = max(1, int(round(profile.base_daily_demand * surge_mult)))
         unmet, _ = deduct_fefo_batches(batch_pool, fid, mid, daily_need, current_day)
         if unmet > 0:
@@ -115,16 +125,16 @@ def deliver_arriving_shipments(
         if shp.days_remaining > 0:
             continue
         shp.status = "delivered"
-        rem_expiry = max(2, shp.batch_expiry_days - max(1, shp.eta_days))
+        rem_expiry = shp.batch_expiry_days - shp.eta_days
         batches.append(
             InventoryBatch(
-                batch_id=f"{shp.batch_id}-DEL",
+                batch_id=f"{shp.batch_id}-{shp.id}",
                 facility_id=shp.to_facility_id,
                 medicine_id=shp.medicine_id,
                 quantity=shp.units,
-                expiry_days=rem_expiry,
+                expiry_days=rem_expiry + 1,  # Both twins age stock once during today's consumption.
                 expiry_date=sim_date_str(current_day + rem_expiry),
-                lot_number=f"TRF-{shp.from_facility_code}",
+                lot_number=shp.lot_number or shp.batch_id,
             )
         )
         record_audit(
@@ -174,7 +184,7 @@ def apply_stock_adjustment_pools(
     delta_units: int,
     expiry_days: int,
     current_day: int,
-) -> Any:
+) -> None:
     """Credit positive stock receipt or FEFO deduct negative drawdown across both twin pools."""
     if delta_units >= 0:
         exp_date = sim_date_str(current_day + expiry_days)

@@ -48,7 +48,9 @@ def _sample_crn_demand_paths(
     seed = zlib.crc32(entity_key.encode("utf-8"))
     rng = np.random.default_rng(np.random.SeedSequence([20261207, seed]))
 
-    hist_arr = np.array(history if history else [daily_burn] * horizon_days, dtype=float) * surge_mult
+    hist_arr = (
+        np.array(history if history else [daily_burn] * horizon_days, dtype=float) * surge_mult
+    )
     hist_std = max(0.22 * daily_burn, float(np.std(hist_arr)))
     mean_rate = max(0.2, daily_burn)
 
@@ -56,7 +58,9 @@ def _sample_crn_demand_paths(
     jitter = rng.normal(loc=0.0, scale=0.35 * hist_std, size=(num_paths, horizon_days))
     demand_paths = np.clip(0.55 * boot_choices + 0.45 * mean_rate + jitter, 0.0, None)
     frac = demand_paths - np.floor(demand_paths)
-    int_demands = (np.floor(demand_paths) + (rng.random(demand_paths.shape) < frac)).astype(np.int64)
+    int_demands = (np.floor(demand_paths) + (rng.random(demand_paths.shape) < frac)).astype(
+        np.int64
+    )
     p80_daily = round(float(np.percentile(demand_paths, 80)), 2)
     return int_demands, p80_daily
 
@@ -115,7 +119,9 @@ def run_monte_carlo_fefo(
             "p80_daily": p80_daily,
         }
 
-    unmet_by_day, first_stockout_day = _deplete_fefo_paths(ordered, int_demands, horizon_days, num_paths)
+    unmet_by_day, first_stockout_day = _deplete_fefo_paths(
+        ordered, int_demands, horizon_days, num_paths
+    )
     prob_7d = round(float((unmet_by_day[:, :7] > 0).any(axis=1).mean() * 100.0), 1)
     prob_14d = round(float((unmet_by_day > 0).any(axis=1).mean() * 100.0), 1)
 
@@ -178,21 +184,25 @@ def classify_shortage_fingerprint(
     if (trend_pct >= 28.0 or cusum_anomaly) and (trend_pct - peer_mean >= 18.0) and peer_trends:
         return (
             "PANIC_HOARDING",
-            f"Isolated consumption spike (+{trend_pct}% vs {peer_mean:+.1f}% peer average) — audit ward requisitions and cap bulk drawdowns.",
+            f"Isolated consumption spike (+{trend_pct}% vs {peer_mean:+.1f}% "
+            f"peer average) — audit ward requisitions and cap bulk drawdowns.",
         )
     if trend_pct >= 14.0 or cusum_anomaly:
         return (
             "DEMAND_SURGE",
-            f"Network-wide upward demand shift (+{trend_pct}%) detected via CUSUM/trend analysis — prioritize immediate LP transfer.",
+            f"Network-wide upward demand shift (+{trend_pct}%) detected via "
+            f"CUSUM/trend analysis — prioritize immediate LP transfer.",
         )
     if lead_delay_days > 0 or trend_pct >= -3.0:
         return (
             "SUPPLY_DISRUPTION",
-            "Demand remains steady while shelf coverage fell below replenishment lead time — expedite alternate depot transfer or PO.",
+            "Demand remains steady while shelf coverage fell below replenishment "
+            "lead time — expedite alternate depot transfer or PO.",
         )
     return (
         "CHRONIC_EROSION",
-        "Gradual multi-week depletion eroding safety buffer — raise dynamic Reorder Point and baseline par level.",
+        "Gradual multi-week depletion eroding safety buffer — raise dynamic "
+        "Reorder Point and baseline par level.",
     )
 
 
@@ -203,7 +213,7 @@ def _build_proximity_graph(
     """Construct proximity-weighted adjacency lists excluding any blocked node."""
     adj: dict[str, list[tuple[str, float]]] = {f.id: [] for f in facilities}
     for i, f1 in enumerate(facilities):
-        for f2 in facilities[i + 1 :]:
+        for f2 in facilities[i + 1:]:
             if blocked_facility_id in (f1.id, f2.id):
                 continue
             weight = 1.0 / max(1.0, haversine_km(f1, f2) / 12.0)
@@ -233,8 +243,7 @@ def compute_domino_risk(
         return {}
 
     cur = {
-        f.id: 1.0 - min(1.0, max(0.0, days_by_facility.get(f.id, 14.0) / 14.0))
-        for f in facilities
+        f.id: 1.0 - min(1.0, max(0.0, days_by_facility.get(f.id, 14.0) / 14.0)) for f in facilities
     }
     adj = _build_proximity_graph(facilities, blocked_facility_id)
 
@@ -247,10 +256,19 @@ def compute_domino_risk(
                 continue
             total_w = sum(w for _, w in neighbors)
             spill = sum((w / total_w) * cur[nb_id] for nb_id, w in neighbors)
-            nxt[fac.id] = min(1.0, max(cur[fac.id], _CONTAGION_DECAY_KEEP * cur[fac.id] + _CONTAGION_SPILL_WEIGHT * spill))
+            nxt[fac.id] = min(
+                1.0,
+                max(
+                    cur[fac.id],
+                    _CONTAGION_DECAY_KEEP * cur[fac.id] + _CONTAGION_SPILL_WEIGHT * spill,
+                ),
+            )
         cur = nxt
 
-    return {f.id: (round(cur[f.id] * 100.0, 1), _contagion_tier(round(cur[f.id] * 100.0, 1))) for f in facilities}
+    return {
+        f.id: (round(cur[f.id] * 100.0, 1), _contagion_tier(round(cur[f.id] * 100.0, 1)))
+        for f in facilities
+    }
 
 
 def compute_criticality_safety_stock(
@@ -263,7 +281,9 @@ def compute_criticality_safety_stock(
     z_score, svc_pct = z_map.get(criticality, (1.65, 95.0))
     sigma_d = max(0.25, daily_demand * 0.18)
     sigma_lt = max(0.4, lead_time_days * 0.22)
-    safety_stock = math.ceil(z_score * math.sqrt(lead_time_days * (sigma_d ** 2) + (daily_demand ** 2) * (sigma_lt ** 2)))
+    safety_stock = math.ceil(
+        z_score * math.sqrt(lead_time_days * (sigma_d**2) + (daily_demand**2) * (sigma_lt**2))
+    )
     rop = math.ceil(daily_demand * lead_time_days + safety_stock)
     return safety_stock, svc_pct, rop
 
@@ -288,10 +308,19 @@ def chain_consolidated_routes(
         multi_stop = len(ordered) > 1
         naive_km = sum(x.distance_km for x in ordered)
         chained_km = round(naive_km * (0.74 if multi_stop else 1.0), 1)
-        savings_usd = round(sum(x.transport_cost for x in ordered) * (0.26 if multi_stop else 0.0), 2)
-        stops = [f"{x.to_facility_code} ({x.units}u {x.medicine_name.split('(')[0].strip()})" for x in ordered]
+        savings_usd = round(
+            sum(x.transport_cost for x in ordered) * (0.26 if multi_stop else 0.0), 2
+        )
+        stops = [
+            f"{x.to_facility_code} ({x.units}u {x.medicine_name.split('(')[0].strip()})"
+            for x in ordered
+        ]
         needs_cold = any(
-            (cold_chain_by_med.get(x.medicine_id, False) if cold_chain_by_med else ("Insulin" in x.medicine_name or "Oxytocin" in x.medicine_name))
+            (
+                cold_chain_by_med.get(x.medicine_id, False)
+                if cold_chain_by_med
+                else ("Insulin" in x.medicine_name or "Oxytocin" in x.medicine_name)
+            )
             for x in ordered
         )
         routes.append(
