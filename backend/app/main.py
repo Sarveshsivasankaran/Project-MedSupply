@@ -341,7 +341,7 @@ def _fetch_openfda_shortages() -> tuple[dict[str, object], float]:
             if isinstance(item, dict)
         ]
         return {"source": "openfda-live", "items": items}, _FDA_OK_TTL_SEC
-    except (httpx.HTTPError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, AttributeError):
+    except (httpx.HTTPError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, AttributeError):
         return {"source": "offline-reference", "items": _OFFLINE_FDA_ITEMS}, _FDA_FAIL_TTL_SEC
 
 

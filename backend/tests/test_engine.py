@@ -550,6 +550,15 @@ def test_advanced_csv_injection_bypasses_and_ssrf_guards(monkeypatch):
     )
     reply, err = call_shadow_chat([{"role": "user", "content": "hi"}])
     assert reply is None and "Invalid or restricted" in str(err)
+
+    # Serverless sandboxes (e.g. Vercel Firecracker) can raise OSError(EBUSY) on getaddrinfo
+    monkeypatch.setattr(
+        "app.ai_copilot.socket.getaddrinfo",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError(16, "Device or resource busy")),
+    )
+    health_res = client.get("/api/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["ai_configured"] is True
     reset_shadow_backoff()
     client.post("/api/reset?scenario=challenge")
 

@@ -115,7 +115,7 @@ def _resolves_to_forbidden_ip(host: str) -> bool:
     """Verify DNS resolution of host does not map to loopback, metadata, or private networks."""
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except socket.gaierror:
+    except OSError:
         return False
     allow_ts = host.endswith(".ts.net")
     return any(_is_forbidden_ip_host(str(sockaddr[0]), allow_tailscale_cgnat=allow_ts) for _, _, _, _, sockaddr in infos)
@@ -189,7 +189,7 @@ def call_shadow_chat(
             body=body,
             timeout_sec=timeout_sec,
         )
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, OSError) as exc:
         reason = f"Shadow API unreachable ({type(exc).__name__})"
         _record_unreachable(cache_key, reason)
         return None, reason
