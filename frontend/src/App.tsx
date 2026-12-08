@@ -140,6 +140,7 @@ export function App() {
 
           <main
             id="main-content"
+            aria-label="Clinical workspace dashboard and decision views"
             tabIndex={-1}
             className="max-w-[1520px] mx-auto px-3 sm:px-6 pt-5 space-y-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70 rounded-2xl"
           >

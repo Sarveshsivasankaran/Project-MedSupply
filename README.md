@@ -13,7 +13,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![FastAPI](https://img.shields.io/badge/FastAPI-HiGHS%20LP-009688?logo=fastapi&logoColor=white)](#api-reference)
 [![React](https://img.shields.io/badge/React-19%20%2B%20Vite%206-61DAFB?logo=react&logoColor=black)](#ui-craft--component-libraries)
-[![Pytest](https://img.shields.io/badge/Pytest-23%2F23%20Passing-22C55E)](#verification--tests)
+[![Pytest](https://img.shields.io/badge/Pytest-41%2F41%20Passing-22C55E)](#verification--tests)
 [![AI](https://img.shields.io/badge/GenAI-Shadow--Qwen%20Copilot-2dd4bf)](#shadow-qwen-ai-integration)
 [![License](https://img.shields.io/badge/License-MIT-zinc)](#license)
 
@@ -96,6 +96,18 @@ Pure generative AI models cannot guarantee strict physical inventory conservatio
 ## The Real-World Problem & Benchmark
 
 Across hospital networks, critical stockouts often occur even while the exact same life-saving drug sits unused—or approaches expiration—at a nearby facility. The bottleneck is rarely global supply; it is **predictive visibility and coordinated redistribution**.
+
+### Problem-Solution Alignment Matrix
+
+| Challenge Requirement | MedSupply Implementation | Impact |
+|---|---|---|
+| Predict essential medicine stockouts before they occur | Holt-Winters forecasting + 200-path Monte Carlo FEFO simulation (P10/P50/P90 quantiles) | Early depletion warning with probabilistic risk scoring |
+| Rescue near-expiry batches | Strict FEFO (First-Expired, First-Out) lot simulation + stranded-expiry expiry rescue | Expired units minimized; shelf life maximized |
+| Compute cost-optimal inter-facility transfers | SciPy HiGHS Min-Cost Flow LP with P80 donor buffers + VRP courier chaining | Globally optimal redistribution, cold-chain verified |
+| Couple mathematical OR with Generative AI for clinical briefings | Shadow-Qwen Copilot + AI Transfer Memos + offline deterministic fallback | Audit-ready executive briefings with zero secret leakage |
+| Ingest unstructured clinical telemetry (WhatsApp, emails, EHR notes) | `POST /api/ai/induce-text` — Shadow-Qwen JSON extractor + regex fallback | Messy shift notes converted to validated inventory rows |
+| Human-in-the-loop decision gate for transfers & POs | One-click `suggested_actions` from Copilot; approve/dismiss transfers and POs | Pharmacist authorization before physical movement |
+| Verify intervention outcomes vs. unmitigated baseline | 18-day counterfactual digital twin (AI-Managed vs Baseline) | 27 baseline stockouts → 0 AI-managed stockouts |
 
 ### Reference 3-Facility Benchmark (`NET-3X3`)
 

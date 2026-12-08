@@ -1,0 +1,129 @@
+[
+  {
+    "name": "late receipt leaves early demand unmet",
+    "lots": [
+      {
+        "arrival": 0,
+        "expiry": 20,
+        "units": 3
+      },
+      {
+        "arrival": 3,
+        "expiry": 20,
+        "units": 12
+      }
+    ],
+    "demand": 3,
+    "lead": 4,
+    "expected": [
+      15,
+      3,
+      2
+    ]
+  },
+  {
+    "name": "expiring stock is consumed first",
+    "lots": [
+      {
+        "arrival": 0,
+        "expiry": 12,
+        "units": 6
+      },
+      {
+        "arrival": 0,
+        "expiry": 2,
+        "units": 8
+      }
+    ],
+    "demand": 3,
+    "lead": 4,
+    "expected": [
+      9,
+      0,
+      null
+    ]
+  },
+  {
+    "name": "receipt on supplier day cannot cover yesterday",
+    "lots": [
+      {
+        "arrival": 3,
+        "expiry": 10,
+        "units": 15
+      }
+    ],
+    "demand": 2,
+    "lead": 3,
+    "expected": [
+      15,
+      4,
+      1
+    ]
+  },
+  {
+    "name": "expired and late deliveries contribute nothing",
+    "lots": [
+      {
+        "arrival": 1,
+        "expiry": 1,
+        "units": 15
+      },
+      {
+        "arrival": 5,
+        "expiry": 12,
+        "units": 4
+      }
+    ],
+    "demand": 2.5,
+    "lead": 4,
+    "expected": [
+      0,
+      8,
+      1
+    ]
+  },
+  {
+    "name": "arrival today with a one-day lead",
+    "lots": [
+      {
+        "arrival": 0,
+        "expiry": 1,
+        "units": 5
+      },
+      {
+        "arrival": 1,
+        "expiry": 25,
+        "units": 10
+      }
+    ],
+    "demand": 3,
+    "lead": 1,
+    "expected": [
+      10,
+      0,
+      null
+    ]
+  },
+  {
+    "name": "fractional use of an expiring lot",
+    "lots": [
+      {
+        "arrival": 0,
+        "expiry": 2,
+        "units": 2
+      },
+      {
+        "arrival": 0,
+        "expiry": 20,
+        "units": 3
+      }
+    ],
+    "demand": 1.5,
+    "lead": 4,
+    "expected": [
+      4,
+      0,
+      null
+    ]
+  }
+]

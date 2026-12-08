@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict, deque
 from typing import Any
 
@@ -16,6 +17,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_REQUEST_BODY_BYTES = 524_288
+_REQUEST_ID_HEADER = "x-request-id"
 _RATE_WINDOW_SEC = 60.0
 _RATE_LIMIT_LOCK = threading.Lock()
 _MAX_RATE_CLIENTS = 4096
@@ -168,22 +170,29 @@ class RequestBodyLimit:
 
 
 async def enforce_request_limits(request: Request, call_next: Any) -> Response:
-    """Rate-limit expensive routes and set security headers on responses."""
+    """Rate-limit expensive routes, attach request IDs, and set security headers on responses."""
     rate_headers: dict[str, str] = {}
-    if request.method == "POST" and request.url.path.startswith(("/api/ai/", "/api/induce")):
+    request_id = request.headers.get(_REQUEST_ID_HEADER) or uuid.uuid4().hex
+
+    # Rate-limit all state-changing POST /api/ endpoints (not just AI/induce).
+    if request.method == "POST" and request.url.path.startswith("/api/"):
         allowed, limit, remaining = check_rate_limit(client_ip(request))
-        rate_headers = {"X-RateLimit-Limit": str(limit), "X-RateLimit-Remaining": str(remaining)}
+        rate_headers = {
+            "X-RateLimit-Limit": str(limit),
+            "X-RateLimit-Remaining": str(remaining),
+        }
         if not allowed:
             return apply_security_headers(
                 request,
                 JSONResponse(
                     {"detail": "Rate limit exceeded. Please wait before retrying."},
                     status_code=429,
-                    headers={"Retry-After": "60", **rate_headers},
+                    headers={"Retry-After": "60", **rate_headers, _REQUEST_ID_HEADER: request_id},
                 ),
             )
 
     response = await call_next(request)
+    response.headers[_REQUEST_ID_HEADER] = request_id
     for k, v in rate_headers.items():
         response.headers.setdefault(k, v)
     return apply_security_headers(request, response)
